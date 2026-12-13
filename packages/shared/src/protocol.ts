@@ -583,7 +583,7 @@ export interface SiteDTO { x: number; y: number; kind: number; level: number; ta
  */
 export interface ServerConfig { /** this server also serves the offline build at /play/ (the home page's Play section links there) */ play?: boolean; spectate?: boolean; defaultDemo?: string; /** the demos a showcase with a `defaultDemo` allows (the default, WARM_DEMOS and KEEP_DEMOS); any other `?demo=` opens the default */ demos?: string[]; /** DEFAULT_VIEW: the opening camera shot for a page with no camera parameters, "x,y,dist,yaw,pitch[,hour]" (yaw and pitch in degrees; client camera.ts) */ defaultView?: string; /** sign-in is required to join this server's live world (docs/accounts.md): the provider and its API URL, for the page's sign-in element */ auth?: AuthConfig }
 /** How the page signs in (`ServerConfig.auth`): Hanko, or the built-in test sign-in for dev and UAT (DEV_AUTH_USERS; POST /api/auth/dev). */
-export type AuthConfig = { provider: 'hanko'; apiUrl: string } | { provider: 'dev' };
+export type AuthConfig = { provider: 'hanko'; apiUrl: string } | { provider: 'dev' } | { provider: 'site' };
 
 export type ClientMsg =
   /** `token`: the sign-in session token (a Hanko JWT, docs/accounts.md), on a server whose config has `auth`; the name then only

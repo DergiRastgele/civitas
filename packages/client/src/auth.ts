@@ -61,7 +61,7 @@ export class SignIn {
       return this.signedIn();
     }
     const { register } = await import('@teamhanko/hanko-elements');
-    this.hanko ??= (await register(this.cfg.apiUrl, { shadow: true })).hanko;
+    this.hanko ??= (await register((this.cfg as { apiUrl: string }).apiUrl, { shadow: true })).hanko;
     const hanko = this.hanko;
     if (!msg) { // an expired or refused token asks again even when Hanko still thinks the session is fine
       try { if ((await hanko.validateSession()).is_valid) return this.signedIn(); } catch { /* not signed in: the element below */ }

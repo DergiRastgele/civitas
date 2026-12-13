@@ -136,3 +136,63 @@ function loadAccounts(file: string): AccountsFile {
   const j = JSON.parse(readFileSync(file, 'utf8')) as Partial<AccountsFile>; // a file that does not parse stops the server: never start over someone's accounts
   return { version: 1, accounts: j.accounts ?? {} };
 }
+
+/**
+ * dergirastgele.com sign-in. The site's API signs a short ticket for a signed-in member, `base64url({sub, name, exp}).hmac`,
+ * with SITE_AUTH_SECRET (HMAC-SHA256); the page hands it to the embedded game, whose hello carries it like any other token.
+ * The account id is `site:<member id>`. The same secret guards the site's budget top-ups: POST /api/site/credit
+ * {sub, amount, refId} with `x-site-key`, applied once per refId (credits.json beside the accounts), refused when the member
+ * has not joined yet so the site can give the points back.
+ */
+export interface SiteAuthOptions { secret: string; file: string; creditsFile: string; credit(player: string, amount: number): number | undefined }
+
+export function siteAuth(o: SiteAuthOptions): { hook: AuthHook; handle(req: IncomingMessage, res: ServerResponse): boolean } {
+  const key = Buffer.from(o.secret);
+  const sign = (body: string) => createHmac('sha256', key).update(body).digest('base64url');
+  const same = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
+  const accounts = accountStore(o.file);
+  const hook: AuthHook = {
+    ...accounts,
+    claimExisting: false,
+    async verify(token: string) {
+      const [body, mac] = token.split('.');
+      if (!body || !mac || !same(mac, sign(body))) return null;
+      try {
+        const p = JSON.parse(Buffer.from(body, 'base64url').toString()) as { sub?: unknown; exp?: unknown };
+        if (typeof p.sub !== 'string' || !p.sub.startsWith('site:') || typeof p.exp !== 'number' || p.exp < Date.now()) return null;
+        return { sub: p.sub };
+      } catch { return null; }
+    },
+  };
+  let done: string[] = [];
+  try { done = (JSON.parse(readFileSync(o.creditsFile, 'utf8')) as { done?: string[] }).done ?? []; } catch { /* none yet */ }
+  const seen = new Set(done);
+  const saveDone = () => {
+    mkdirSync(dirname(o.creditsFile), { recursive: true });
+    if (done.length > 20000) { done = done.slice(-10000); seen.clear(); for (const d of done) seen.add(d); }
+    writeFileSync(o.creditsFile + '.tmp', JSON.stringify({ done }));
+    renameSync(o.creditsFile + '.tmp', o.creditsFile);
+  };
+  const reply = (res: ServerResponse, code: number, body: unknown) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
+  const handle = (req: IncomingMessage, res: ServerResponse) => {
+    if (req.url?.split('?')[0] !== '/api/site/credit') return false;
+    const given = String(req.headers['x-site-key'] ?? '');
+    if (req.method !== 'POST' || !given || !same(given, o.secret)) { reply(res, 403, { error: 'forbidden' }); return true; }
+    let raw = '';
+    req.on('data', (d: Buffer) => { raw += d; if (raw.length > 2048) req.destroy(); });
+    req.on('end', () => {
+      let sub = '', refId = '', amount = NaN;
+      try { const j = JSON.parse(raw) as { sub?: unknown; refId?: unknown; amount?: unknown }; sub = String(j.sub ?? ''); refId = String(j.refId ?? ''); amount = Number(j.amount); } catch { /* refused below */ }
+      if (!sub.startsWith('site:') || !refId || !Number.isFinite(amount) || amount <= 0 || amount > 1e9) return reply(res, 400, { error: 'bad request' });
+      if (seen.has(refId)) return reply(res, 200, { ok: true, repeated: true });
+      const acc = accounts.accountOf(sub);
+      if (!acc) return reply(res, 404, { error: 'not joined' });
+      const money = o.credit(acc.player, Math.floor(amount));
+      if (money === undefined) return reply(res, 404, { error: 'no such mayor' });
+      seen.add(refId); done.push(refId); saveDone();
+      reply(res, 200, { ok: true, money });
+    });
+    return true;
+  };
+  return { hook, handle };
+}

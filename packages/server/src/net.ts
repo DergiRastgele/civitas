@@ -86,6 +86,12 @@ export interface GameConfig {
   /** sign-in (auth.ts, docs/accounts.md): when set, a hello must carry a session token, and the account it names decides the
    *  player; the name typed is used only once, to make an account's mayor. Left out: the name is the identity, as before. */
   auth?: AuthHook;
+  /** dergirastgele: a new mayor's treasury (default START_MONEY, or FRONTIER_MONEY on a frontier); 0 = money only comes from site top-ups */
+  startMoney?: number;
+  /** dergirastgele: every technology for every mayor (the tech tree is not shown) */
+  allTech?: boolean;
+  /** dergirastgele: false = the frontier's free charter is not given to the first mayor (a shared world, no one is first) */
+  charter?: boolean;
 }
 /** Who a session token says is signing in: the identity provider's user id. */
 export interface AuthIdentity { sub: string; email?: string }
@@ -354,7 +360,8 @@ export class Net {
     const acc = auth.accountOf(who.sub);
     if (acc) return this.enter(c, acc.player, acc.name);
     if (!String(rawName ?? '').trim()) return this.send(c, { t: 'auth', need: 'name' });
-    const n = this.nameAndId(rawName);
+    // dergirastgele: a site member's mayor id comes from their member id (their site name may have letters ids drop, and can repeat here)
+    const n = who.sub.startsWith('site:') ? { id: 'm-' + who.sub.slice(5).replace(/[^a-z0-9]/gi, '').slice(0, 16).toLowerCase(), name: String(rawName).trim().slice(0, 20) } : this.nameAndId(rawName);
     if (typeof n === 'string') return this.send(c, { t: 'auth', need: 'name', msg: n });
     if (auth.holderOf(n.id) || (this.w.players.has(n.id) && !auth.claimExisting)) return this.send(c, { t: 'auth', need: 'name', msg: 'That mayor name is taken. Please choose another.' });
     auth.bind(who, n.id, n.name);
@@ -364,8 +371,9 @@ export class Net {
   private enter(c: Client, id: string, name: string) {
     if (this.cfg.spectate && !this.w.players.has(id)) this.visitors.add(id);
     const newcomer = !this.w.players.has(id);
-    c.player = this.w.getOrCreatePlayer(id, name, this.w.start === 'frontier' ? FRONTIER_MONEY : START_MONEY);
-    if (newcomer && this.w.start === 'frontier') this.charter(c.player);
+    c.player = this.w.getOrCreatePlayer(id, name, this.cfg.startMoney ?? (this.w.start === 'frontier' ? FRONTIER_MONEY : START_MONEY));
+    if (newcomer && this.w.start === 'frontier' && this.cfg.charter !== false) this.charter(c.player);
+    if (this.cfg.allTech && ALL_TECH_IDS.some((t) => !c.player!.tech.includes(t))) { c.player.tech = [...new Set([...c.player.tech, ...ALL_TECH_IDS])]; this.w.techVersion++; }
     if (this.cfg.sandbox && !this.cfg.spectate) { // a test city is a sandbox: every technology and an endless treasury for whoever joins
       c.player.tech = [...new Set([...c.player.tech, ...ALL_TECH_IDS])];
       c.player.devUnlimited = true;

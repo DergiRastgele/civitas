@@ -24,7 +24,7 @@ const BUILD = (() => {
  */
 function buildingCatalogue(): Plugin {
   const run = () => new Promise<string>((ok, fail) => {
-    execFile(resolve(root, 'node_modules/.bin/tsx'), [resolve(root, 'packages/shared/scripts/compile-buildings.ts')], { cwd: root }, (err, stdout, stderr) => {
+    execFile(process.execPath, [resolve(root, 'node_modules/tsx/dist/cli.mjs'), resolve(root, 'packages/shared/scripts/compile-buildings.ts')], { cwd: root }, (err, stdout, stderr) => {
       if (err) fail(new Error((stderr || stdout || String(err)).trim())); else ok(stdout.trim());
     });
   });

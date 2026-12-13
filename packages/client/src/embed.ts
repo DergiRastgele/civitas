@@ -1,0 +1,99 @@
+/**
+ * dergirastgele.com embed (`?embed`): the page shows only the scene; the site's own interface (Angular, in the parent page) drives
+ * the game through window messages and shows its state. Nothing here runs without `?embed`.
+ *
+ * Parent → game: {type:'mahalle:ticket', ticket, name, rate} first (the sign-in ticket the site's API signed, the member's name,
+ * how many city units one RG buys), then {type:'mahalle:cmd', cmd, ...}.
+ * Game → parent: {type:'mahalle:ready'} (with '*', nothing in it), then, only to the parent that sent the ticket, {type:'mahalle:state', ...}.
+ */
+import { TOOLS, type UI } from './ui';
+import { TOOL_LADDERS } from './picker';
+import type { ToolId } from './input';
+
+export const EMBED = typeof location !== 'undefined' && new URLSearchParams(location.search).has('embed');
+/** origins allowed to drive the game: this page's own (the site proxies the game under its domain) and VITE_EMBED_ORIGINS */
+const ALLOWED = new Set([typeof location !== 'undefined' ? location.origin : '', ...String(import.meta.env.VITE_EMBED_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean)]);
+let parentOrigin = '';
+/** city units per RG (the site's rate); amounts the scene still shows (the road tool's cost chip) are written in RG */
+let rate = 1000;
+export const rg = (n: number) => `${(n / rate).toLocaleString('tr-TR', { maximumFractionDigits: n / rate < 1 ? 3 : 2 })} RG`;
+
+const post = (m: Record<string, unknown>) => { if (EMBED && parentOrigin) window.parent.postMessage({ type: 'mahalle:state', ...m }, parentOrigin); };
+
+let ticketWait: ((t: { ticket: string; name: string }) => void) | null = null;
+let ticket: { ticket: string; name: string } | null = null;
+/** the newest ticket; asks the parent for a fresh one when `renew` (the server said the old one expired) */
+export function siteTicket(renew = false): Promise<{ ticket: string; name: string }> {
+  if (ticket && !renew) return Promise.resolve(ticket);
+  if (renew && parentOrigin) window.parent.postMessage({ type: 'mahalle:needTicket' }, parentOrigin);
+  return new Promise((r) => { ticketWait = r; });
+}
+export const siteToken = () => ticket?.ticket ?? '';
+
+interface Host {
+  ui: UI;
+  setTool(t: ToolId): void;
+  send(m: Record<string, unknown>): void;
+  key(key: string, shift?: boolean): void;
+  closeBuilding(): void;
+  closeParcel(): void;
+  focus(x: number, y: number): void;
+  me(): string | undefined;
+}
+
+/** Hooks the UI's outputs (money, tool, clock, panels, toasts) to messages, and the parent's commands to the game. */
+export function attachEmbed(h: Host) {
+  if (!EMBED) return;
+  document.body.classList.add('embed');
+  window.addEventListener('message', (e) => {
+    if (e.source !== window.parent || !ALLOWED.has(e.origin)) return;
+    const m = e.data as { type?: string; cmd?: string; [k: string]: unknown };
+    if (m?.type === 'mahalle:ticket' && typeof m.ticket === 'string') {
+      parentOrigin = e.origin;
+      if (Number(m.rate) > 0) rate = Number(m.rate);
+      ticket = { ticket: m.ticket, name: String(m.name ?? '').slice(0, 20) };
+      ticketWait?.(ticket); ticketWait = null;
+      post({ catalogue: catalogue() });
+      return;
+    }
+    if (m?.type !== 'mahalle:cmd' || e.origin !== parentOrigin) return;
+    switch (m.cmd) {
+      case 'tool': return h.setTool(String(m.id) as ToolId);
+      case 'key': return h.key(String(m.key), m.shift === true);
+      case 'tax': return h.send({ t: 'parcel', id: Number(m.id), taxRate: Number(m.rate) });
+      case 'rename': return h.send({ t: 'parcel', id: Number(m.id), name: String(m.name ?? '').slice(0, 40) });
+      case 'closeBuilding': return h.closeBuilding();
+      case 'closeParcel': return h.closeParcel();
+      case 'focus': return h.focus(Number(m.x), Number(m.y));
+      case 'rate': if (Number(m.rate) > 0) rate = Number(m.rate); return;
+    }
+  });
+  window.parent.postMessage({ type: 'mahalle:ready' }, '*');
+
+  // the UI's outputs, unchanged inside (its DOM is hidden by body.embed), copied to the parent
+  const ui = h.ui as unknown as Record<string, (...a: unknown[]) => unknown>;
+  const tap = (name: string, after: (...a: any[]) => void) => {
+    const orig = ui[name].bind(h.ui);
+    ui[name] = (...a: unknown[]) => { const r = orig(...a); try { after(...a); } catch { /* the bridge never breaks the game */ } return r; };
+  };
+  let lastClock = 0;
+  tap('setMoney', (n: number) => post({ money: n, me: h.me() }));
+  tap('setTool', (t: string) => post({ tool: t }));
+  tap('setClock', (day: number, frac: number) => { const now = Date.now(); if (now - lastClock > 1000) { lastClock = now; post({ day, frac }); } });
+  tap('setWorldStats', (s: { population: number; jobs: number; employed: number }, players: number) => post({ stats: { population: s.population, jobs: s.jobs, employed: s.employed, players } }));
+  tap('toast', (kind: string, msg: string) => post({ toast: { kind, msg } }));
+  tap('notice', (text: string) => post({ toast: { kind: 'info', msg: text } }));
+  tap('showParcel', (p: Record<string, unknown>, owner: { name?: string } | undefined, mine: boolean) => post({ parcel: { id: p.id, name: p.name, x: p.x, y: p.y, w: p.w, h: p.h, taxRate: p.taxRate, owner: owner?.name ?? null, mine } }));
+  tap('showBuilding', (info: Record<string, unknown>) => post({ building: JSON.parse(JSON.stringify(info)) }));
+  tap('hideBuilding', () => post({ building: null }));
+  tap('setLocks', (tech: readonly string[]) => post({ tech: [...tech] }));
+}
+
+/** the tools and size ladders, with their costs in city units, for the parent's tool bar */
+function catalogue() {
+  const num = (s?: string) => Number(String(s ?? '').replace(/[^0-9.]/g, '')) || 0;
+  return {
+    tools: TOOLS.map((t) => ({ id: t.id, label: t.label, group: t.group ?? '', color: t.color ?? '', cost: num(t.cost), perTile: !!t.cost?.includes('/tile') })),
+    ladders: TOOL_LADDERS.map((l) => ({ id: l.group.id, label: l.group.label, color: l.group.color, tiers: l.tiers.map((k) => ({ id: k.tool!.id, label: k.tool!.label, cost: k.tool!.cost })) })),
+  };
+}

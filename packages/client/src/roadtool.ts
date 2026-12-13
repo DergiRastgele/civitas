@@ -1,4 +1,5 @@
 import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PlaneGeometry, Quaternion, Vector3, type PerspectiveCamera } from 'three';
+import { EMBED, rg } from './embed';
 import {
   KIND_NAMES, BRIDGE_STYLE_NAMES, hasFeature, techFor, isRoad, spendableMoney, planRoad, parallelGap, describeDemolition, ROAD_DRAG_MAX,
   ROAD_CLASS_DEFS, classDef, isRoadClass, isOneWayAux, auxDir, CDIRS,
@@ -19,7 +20,7 @@ const COLOUR: Record<RoadTileState, number> = {
 /** new road on unclaimed land (the public premium) */
 const UNCLAIMED = 0xb79cff;
 const GUIDE = 0xfff1b8;
-const money = (n: number) => `$${Math.round(n).toLocaleString('en-GB')}`;
+const money = (n: number) => EMBED ? rg(n) : `$${Math.round(n).toLocaleString('en-GB')}`;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** What the player answered when asked about the buildings in a drag's way. */

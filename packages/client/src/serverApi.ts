@@ -10,7 +10,13 @@ export function apiBase(): string {
   const env = (import.meta as unknown as { env?: { VITE_WS_URL?: string } }).env?.VITE_WS_URL;
   if (env) return env.replace(/^ws/, 'http');
   const host = location.port === '5173' ? `${location.hostname}:8080` : location.host;
-  return `${location.protocol}//${host}`;
+  return `${location.protocol}//${host}${basePath()}`;
+}
+
+/** dergirastgele: the path the build is served under (vite --base=/mahalle-oyun/ behind the site's proxy), '' at the root */
+export function basePath(): string {
+  const b = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
+  return b.startsWith('/') ? b.replace(/\/$/, '') : '';
 }
 
 /** How the deployment is run (`GET /api/config`: SPECTATE, DEFAULT_DEMO, /play/; docs/demo.md "A public showcase"); empty when the server has no answer. */

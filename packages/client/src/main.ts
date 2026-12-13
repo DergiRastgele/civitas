@@ -80,6 +80,8 @@ import { OverlayMap } from './render/overlayMap';
 import { ProblemsPanel, issueTipHtml } from './problems';
 import { OverlayMenu } from './overlays';
 import { SignIn } from './auth';
+import { EMBED, attachEmbed, siteTicket, siteToken } from './embed';
+import { basePath } from './serverApi';
 
 // ---- renderer & scene ---------------------------------------------------------------------
 const canvas = document.getElementById('c') as HTMLCanvasElement;
@@ -205,7 +207,7 @@ const demoParam = demoOf(params) ?? defaultDemo;
 /** the guided tour, in a demo */
 let tour: TourPanel | null = null;
 const wsUrl = params.get('ws') ? `ws://${params.get('ws')}` : demoParam ? demoWsUrl(demoParam) : (import.meta.env.VITE_WS_URL
-  ?? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.port === '5173' ? `${location.hostname}:8080` : location.host}`);
+  ?? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.port === '5173' ? `${location.hostname}:8080` : location.host}${basePath()}/`);
 /** local mode (docs/local-mode.md): the game runs in a worker in this tab and saves to IndexedDB; ?local, or always in the static build */
 const local = __LOCAL_ONLY__ || params.has('local') ? new LocalGame({ devTools: params.has('dev') }) : null;
 const net = local ? new NetClient(() => local.socket()) : new NetClient(wsUrl);
@@ -1580,6 +1582,13 @@ function frame(now: number) {
 requestAnimationFrame(frame);
 
 // debugging hook: inspect client state from the devtools console
+attachEmbed({
+  ui, setTool: (t) => input.setTool(t), send: (m) => net.send(m as never),
+  key: (key, shift) => { window.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey: !!shift, bubbles: true })); window.dispatchEvent(new KeyboardEvent('keyup', { key, shiftKey: !!shift, bubbles: true })); },
+  closeBuilding: () => closeBuilding(), closeParcel: () => closeParcel(),
+  focus: (x, y) => { following = false; rig.target.set(x + 0.5, 0, y + 0.5); rig.dist = Math.min(rig.dist, 30); },
+  me: () => world.myPlayer?.id,
+});
 (window as any).msc = { power, tv, tvDebug, adPanel, moment, fireworks, ranks, mapMode, metroMeta, ferryMeta, viewString: () => rig.shotString(lighting.mode === 'fixed' ? lighting.fixedHour : undefined), underground, setUnder, lines, world, rig, input, net, views, lighting, buildings, landmarks, bridges, citizens, lights, roads, liveTick, liveTickF, planes, helis, boats, boatMock, airfield, trains, rail, renderer, scene, streamChunks, streamWindow, subscribed, ui, selectCitizen, selectVehicle, vehicle: () => selectedVehicle, setHeat, routeView, routeInfo: () => routeInfo, setEduHeat, fpv, issuesView, firesView, gravesView, openDeceased, problems, overlayMenu, overlayMap, trafficPanel, streetRules, selectTile, policies, junctions, state: () => ({ selectedParcel, panelShown, selectedCitizen, following, subscribed: subscribed.size }) };
 void localIndex;
 
@@ -1720,7 +1729,8 @@ async function connect(name: string) {
  * servers and local mode never do. The card shows Hanko's sign-in; once signed in the page connects with the session token and the
  * name last used, and the server either welcomes the account's mayor or asks (an `auth` message) for a name or a fresh sign-in.
  */
-const signIn = showcase.auth && !local && !viaWs && !demoParam && !cityParam ? new SignIn(showcase.auth, document.getElementById('loginForm')!) : null;
+const siteEmbed = EMBED && showcase.auth?.provider === 'site' && !local;
+const signIn = showcase.auth && !siteEmbed && !local && !viaWs && !demoParam && !cityParam ? new SignIn(showcase.auth, document.getElementById('loginForm')!) : null;
 async function signedJoin(s: SignIn) {
   (window as any).msc.signOut = () => s.signOut();
   const form = document.getElementById('loginForm') as HTMLFormElement, input = document.getElementById('nameInput') as HTMLInputElement;
@@ -1743,7 +1753,17 @@ async function signedJoin(s: SignIn) {
   net.connect(name, s.token);
 }
 if (params.has('map')) mapMode.set(true); // ?map opens on the world map
-if (signIn) void signedJoin(signIn);
+/** dergirastgele (`?embed`, embed.ts): the site hands over a signed ticket and the member's name; the mayor is made from them, no form */
+async function siteJoin() {
+  const t = await siteTicket();
+  net.on('auth', (m) => {
+    if (m.need === 'name') return net.hello(t.name || 'Komşu');
+    void siteTicket(true).then((nt) => net.hello(nt.name || 'Komşu'));
+  });
+  net.connect(t.name || 'Komşu', siteToken);
+}
+if (siteEmbed) void siteJoin();
+else if (signIn) void signedJoin(signIn);
 else if (autoName) void connect(autoName);
 else {
   const picker = viaWs || demoParam || local ? null : new WorldPicker(document.getElementById('worlds')!, cityParam || remembered());
