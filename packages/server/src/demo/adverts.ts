@@ -28,8 +28,8 @@ export function seedDemoAdverts(w: World, ads: Adverts, id: DemoId): string[] {
   if (screens.length) {
     const city = id === 'london' ? 'London' : 'Riverside';
     const onScreens = [
-      ads.seedCampaign(DEMO_OWNER, 5, claimOf(5, 'Come and see {place}'), packLook(1, 2, 3), claimText(claimOf(5, 'Come and see {place}'), { place: city }) ?? ''),
-      ads.seedCampaign(DEMO_OWNER, 4, claimOf(4, 'Five minutes from work in {place}'), packLook(0, 4, 4), claimText(claimOf(4, 'Five minutes from work in {place}'), { place: id === 'london' ? 'the West End' : 'High Street' }) ?? ''),
+      ads.seedCampaign(DEMO_OWNER, 5, claimOf(5, "Gel, gör: {place}"), packLook(1, 2, 3), claimText(claimOf(5, "Gel, gör: {place}"), { place: city }) ?? ''),
+      ads.seedCampaign(DEMO_OWNER, 4, claimOf(4, "İşe beş dakika: {place}"), packLook(0, 4, 4), claimText(claimOf(4, "İşe beş dakika: {place}"), { place: id === 'london' ? 'the West End' : 'High Street' }) ?? ''),
     ];
     for (const p of screens) {
       const [x, y] = p.door, h = adHostAt(env, x, y);
@@ -50,9 +50,9 @@ export function seedDemoAdverts(w: World, ads: Adverts, id: DemoId): string[] {
     return ads.seedCampaign(DEMO_OWNER, theme, i, look, claimText(i, { place }) ?? text);
   };
   const campaigns = [
-    camp(0, 'Low rents in {place}', packLook(0, 1, 0), 'Riverside'),
-    camp(1, 'Safe streets, happy kids', packLook(2, 6, 2)),
-    camp(5, 'Come and see {place}', packLook(1, 5, 1), 'High Street'),
+    camp(0, "Kiralar uygun: {place}", packLook(0, 1, 0), 'Riverside'),
+    camp(1, "Güvenli sokaklar, mutlu çocuklar", packLook(2, 6, 2)),
+    camp(5, "Gel, gör: {place}", packLook(1, 5, 1), 'High Street'),
   ];
   // every open frame in the street, west to east, north side first (the big screens corner's screens are seeded above)
   const [rx, ry, rw, rh] = spot.rect;

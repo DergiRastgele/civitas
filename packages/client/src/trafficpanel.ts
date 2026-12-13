@@ -1,3 +1,4 @@
+import { cash } from './embed';
 import type { TrafficPanelInfo } from '@msimcity/shared';
 
 /**
@@ -12,7 +13,7 @@ import type { TrafficPanelInfo } from '@msimcity/shared';
 const esc = (s: unknown) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const POLL_MS = 3000;
 const KIND_COLOUR: Record<string, string> = { residents: '#62d2a2', visitors: '#f2c230', freight: '#d8423a', buses: '#2f8fd6', services: '#b08cf0' };
-const KIND_WORDS: Record<string, string> = { residents: 'residents', visitors: 'visitors', freight: 'lorries', buses: 'buses', services: 'services and fleet' };
+const KIND_WORDS: Record<string, string> = { residents: 'sakinler', visitors: 'ziyaretçiler', freight: 'kamyonlar', buses: 'otobüsler', services: 'hizmet araçları' };
 
 export interface TrafficPanelHost {
   ask(): void;
@@ -51,27 +52,27 @@ export class TrafficPanel {
 
   private render() {
     const i = this.info;
-    if (!i) { this.el.innerHTML = `<div class="ph"><b>Traffic</b><button class="x" aria-label="Close">×</button></div><div class="tp-empty">loading…</div>`; return; }
+    if (!i) { this.el.innerHTML = `<div class="ph"><b>Trafik</b><button class="x" aria-label="Kapat">×</button></div><div class="tp-empty">yükleniyor…</div>`; return; }
     const total = Object.values(i.onRoad).reduce((a, b) => a + b, 0);
     const bar = Object.entries(i.onRoad).map(([k, n]) => (n ? `<i style="width:${(100 * n) / Math.max(1, total)}%;background:${KIND_COLOUR[k]}" title="${KIND_WORDS[k]}: ${n}"></i>` : '')).join('');
     const legend = Object.entries(i.onRoad).map(([k, n]) => `<span><em style="background:${KIND_COLOUR[k]}"></em>${KIND_WORDS[k]} <b>${n}</b></span>`).join('');
     const out = i.onRoad.visitors + i.onRoad.freight;
     const g = i.giveUps, gTotal = g.residents + g.visitors + g.freight + g.other;
-    let html = `<div class="ph"><b>Traffic</b><span>${total} on the road now${total ? ` · ${Math.round((100 * out) / total)}% visitors and lorries` : ''}</span><button class="x" aria-label="Close">×</button></div>`;
+    let html = `<div class="ph"><b>Trafik</b><span>şu an yolda ${total}${total ? ` · %${Math.round((100 * out) / total)} ziyaretçi ve kamyon` : ''}</span><button class="x" aria-label="Kapat">×</button></div>`;
     html += `<div class="tp-bar">${bar}</div><div class="tp-legend">${legend}</div>`;
-    html += `<div class="tp-row"><span>In the last hour</span><span>${i.lastHour.visitors} visitors came in · ${i.lastHour.freight} lorries set off</span></div>`;
-    html += `<div class="tp-row"><span>Gave up today</span><span>${gTotal ? `${g.residents} residents · ${g.visitors} visitors · ${g.freight} lorries${g.other ? ` · ${g.other} other` : ''}` : 'nobody'}</span></div>`;
-    html += `<div class="tp-sect">Gateways <span>arrivals an hour, and visitors by road</span></div>`;
+    html += `<div class="tp-row"><span>Son bir saat</span><span>${i.lastHour.visitors} ziyaretçi geldi · ${i.lastHour.freight} kamyon yola çıktı</span></div>`;
+    html += `<div class="tp-row"><span>Bugün vazgeçen</span><span>${gTotal ? `${g.residents} sakin · ${g.visitors} ziyaretçi · ${g.freight} kamyon${g.other ? ` · ${g.other} diğer` : ''}` : 'kimse'}</span></div>`;
+    html += `<div class="tp-sect">Şehir girişleri <span>saatlik gelenler ve yoldan gelen ziyaretçiler</span></div>`;
     html += i.gateways.length ? i.gateways.map((w) => `<div class="tp-gw">
-        <span class="tp-name" data-jx="${w.x}" data-jy="${w.y}" title="go there">${esc(w.name.charAt(0).toUpperCase() + w.name.slice(1))}</span>
-        <span>up to ${w.perHour}/h · ${w.arrivalsToday} moved in today${w.type === 'motorway' ? ` · ${w.visitorsToday} visitors today (${w.visitorsYesterday} yesterday)` : ''}</span>
-        ${w.type === 'motorway' && w.mine ? `<button class="tp-lim${w.limit ? ' on' : ''}" data-lim="${w.limit ? 0 : 1}" data-gx="${w.x}" data-gy="${w.y}" title="${w.limit ? 'every visitor comes in again' : 'half the visitors come in here'}">${w.limit ? 'Visitor limit on · lift it' : `Limit visitors · about $${w.limitCost.toFixed(2)}/day`}</button>` : w.type === 'motorway' && w.limit ? '<span class="tp-on">visitor limit on</span>' : ''}
-      </div>`).join('') : `<div class="tp-empty">No gateway yet: visitors come in at the town's farthest roads.</div>`;
-    html += `<div class="tp-sect">Worst junctions <span>cars that gave up, since yesterday</span></div>`;
-    html += i.junctions.length ? i.junctions.map((j, n) => `<div class="tp-link" data-jx="${j.x}" data-jy="${j.y}" title="go there"><b>${n + 1}</b> ${esc(j.name)} <span>${j.giveUps}</span></div>`).join('') : `<div class="tp-empty">Nobody has given up at a junction.</div>`;
-    html += `<div class="tp-sect">Longest queues <span>cars held up now</span></div>`;
-    html += i.streets.length ? i.streets.map((s, n) => `<div class="tp-link" data-jx="${s.x}" data-jy="${s.y}" title="go there"><b>${n + 1}</b> ${esc(s.name)} <span>${s.queued} queued${s.freightOrVisitors ? ` · ${s.freightOrVisitors} visitors or lorries` : ''}</span></div>`).join('') : `<div class="tp-empty">No queues right now.</div>`;
-    html += `<div class="tp-foot">Street rules (HGV bans, 20 zones, bus lanes) and the visitor limit shape this load. With the congestion overlay on, hover a red road to see why it is slow.</div>`;
+        <span class="tp-name" data-jx="${w.x}" data-jy="${w.y}" title="oraya git">${esc(w.name.charAt(0).toUpperCase() + w.name.slice(1))}</span>
+        <span>saatte en çok ${w.perHour} · bugün ${w.arrivalsToday} kişi taşındı${w.type === 'motorway' ? ` · bugün ${w.visitorsToday} ziyaretçi (dün ${w.visitorsYesterday})` : ''}</span>
+        ${w.type === 'motorway' && w.mine ? `<button class="tp-lim${w.limit ? ' on' : ''}" data-lim="${w.limit ? 0 : 1}" data-gx="${w.x}" data-gy="${w.y}" title="${w.limit ? 'her ziyaretçi yeniden girer' : 'ziyaretçilerin yarısı buradan girer'}">${w.limit ? 'Ziyaretçi sınırı açık · kaldır' : `Ziyaretçileri sınırla · günde yaklaşık ${cash('$' + w.limitCost.toFixed(2))}`}</button>` : w.type === 'motorway' && w.limit ? '<span class="tp-on">ziyaretçi sınırı açık</span>' : ''}
+      </div>`).join('') : `<div class="tp-empty">Henüz şehir girişi yok: ziyaretçiler şehrin en uzak yollarından gelir.</div>`;
+    html += `<div class="tp-sect">En kötü kavşaklar <span>dünden beri vazgeçen araçlar</span></div>`;
+    html += i.junctions.length ? i.junctions.map((j, n) => `<div class="tp-link" data-jx="${j.x}" data-jy="${j.y}" title="oraya git"><b>${n + 1}</b> ${esc(j.name)} <span>${j.giveUps}</span></div>`).join('') : `<div class="tp-empty">Hiçbir kavşakta vazgeçen olmadı.</div>`;
+    html += `<div class="tp-sect">En uzun kuyruklar <span>şu an bekleyen araçlar</span></div>`;
+    html += i.streets.length ? i.streets.map((s, n) => `<div class="tp-link" data-jx="${s.x}" data-jy="${s.y}" title="oraya git"><b>${n + 1}</b> ${esc(s.name)} <span>${s.queued} araç bekliyor${s.freightOrVisitors ? ` · ${s.freightOrVisitors} ziyaretçi veya kamyon` : ''}</span></div>`).join('') : `<div class="tp-empty">No queues right now.</div>`;
+    html += `<div class="tp-foot">Sokak kuralları (kamyon yasağı, 20 km/sa bölgeleri, otobüs şeritleri) ve ziyaretçi sınırı bu yükü belirler. Trafik katmanı açıkken kırmızı bir yolun üzerine gelince neden yavaş olduğunu görürsün.</div>`;
     this.el.innerHTML = html;
   }
 }

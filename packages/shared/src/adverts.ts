@@ -75,27 +75,27 @@ export function screenTurns(rented: readonly (number | null)[], seed: number): S
 export const isScreenSlot = (slots: readonly number[], i: number) => slots[i * AD_STRIDE + 1] === AD_SIZES.indexOf('screen');
 
 /** What a campaign speaks to (docs/motivation.md section 3, the six values). */
-export const AD_THEMES = ['Money', 'Family', 'Status', 'Roots', 'Time', 'Adventure'] as const;
+export const AD_THEMES = ['Para', 'Aile', 'Statü', 'Köken', 'Zaman', 'Macera'] as const;
 /**
  * What a campaign says, per theme (docs/adverts.md section 3): templates filled with real names, never free text, so
  * there is nothing to moderate. {place} is the target parcel's or estate's name, {building} a workplace's name.
  */
 export interface AdClaim { theme: number; text: string; needs: 'place' | 'building' | null }
 export const AD_CLAIMS: AdClaim[] = [
-  { theme: 0, text: 'Low rents in {place}', needs: 'place' },
-  { theme: 0, text: '{building} pays well', needs: 'building' },
-  { theme: 0, text: 'Keep more of your wage in {place}', needs: 'place' },
-  { theme: 1, text: 'Great schools in {place}', needs: 'place' },
-  { theme: 1, text: 'Room to grow in {place}', needs: 'place' },
-  { theme: 1, text: 'Safe streets, happy kids', needs: null },
-  { theme: 2, text: 'A career at {building}', needs: 'building' },
-  { theme: 2, text: 'Live in {place}', needs: 'place' },
-  { theme: 3, text: 'Local jobs for local people', needs: null },
-  { theme: 3, text: '{place}: proud since day one', needs: 'place' },
-  { theme: 4, text: 'Five minutes from work in {place}', needs: 'place' },
-  { theme: 4, text: 'Shop local at {building}', needs: 'building' },
-  { theme: 5, text: 'Something new in {place}', needs: 'place' },
-  { theme: 5, text: 'Come and see {place}', needs: 'place' },
+  { theme: 0, text: "Kiralar uygun: {place}", needs: 'place' },
+  { theme: 0, text: "{building} iyi maaş öder", needs: 'building' },
+  { theme: 0, text: "Maaşın cebinde kalır: {place}", needs: 'place' },
+  { theme: 1, text: "Harika okullar: {place}", needs: 'place' },
+  { theme: 1, text: "Büyümeye yer var: {place}", needs: 'place' },
+  { theme: 1, text: "Güvenli sokaklar, mutlu çocuklar", needs: null },
+  { theme: 2, text: "Kariyer adresi: {building}", needs: 'building' },
+  { theme: 2, text: "Yaşamak için: {place}", needs: 'place' },
+  { theme: 3, text: "Yerel halka yerel iş", needs: null },
+  { theme: 3, text: "{place}: ilk günden beri gururlu", needs: 'place' },
+  { theme: 4, text: "İşe beş dakika: {place}", needs: 'place' },
+  { theme: 4, text: "Yerelden alışveriş: {building}", needs: 'building' },
+  { theme: 5, text: "Yeni bir şey var: {place}", needs: 'place' },
+  { theme: 5, text: "Gel, gör: {place}", needs: 'place' },
 ];
 /** The claim with its names filled in, or null when the claim needs a name the target does not give. */
 export function claimText(claim: number, names: { place?: string; building?: string }): string | null {
@@ -121,7 +121,7 @@ export const AD_PALETTES: { name: string; bg: string; ink: string; accent: strin
   { name: 'Tangerine', bg: '#f07c24', ink: '#1b1b1b', accent: '#ffffff' },
 ];
 export const AD_ICONS = ['house', 'coin', 'star', 'tree', 'clock', 'compass', 'heart', 'cap'] as const;
-export const AD_LAYOUTS = ['Bold', 'Banner', 'Classic'] as const;
+export const AD_LAYOUTS = ['Kalın', 'Afiş', 'Klasik'] as const;
 export const packLook = (layout: number, icon: number, palette: number) => (layout % 3) * 64 + (icon & 7) * 8 + (palette & 7);
 export const unpackLook = (look: number) => ({ layout: Math.floor(look / 64) % 3, icon: (look >> 3) & 7, palette: look & 7 });
 /** A theme's usual icon. */
@@ -167,7 +167,7 @@ export function adAreaRate(jobless: number, cover: number, leisure: number, size
   return (AD.rateLow + (AD.rateHigh - AD.rateLow) * need ** 1.5) * AD_SIZE[size].wear;
 }
 /** Words for a poster's state, for the panel and tooltips. */
-export const wearWords = (w: number) => (w < 0.15 ? 'fresh' : w < 0.35 ? 'weathered' : w < 0.6 ? 'tagged' : w < AD.wreckedAt ? 'torn' : 'wrecked');
+export const wearWords = (w: number) => (w < 0.15 ? 'yeni' : w < 0.35 ? 'eskimiş' : w < 0.6 ? 'karalanmış' : w < AD.wreckedAt ? 'yırtık' : 'harap');
 
 // ---------------------------------------------------------------- slots on the map
 

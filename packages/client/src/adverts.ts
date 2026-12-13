@@ -4,6 +4,7 @@ import {
   type AdEnv, type AdSize, type AdTarget, type CampaignDTO, type PlayerDTO,
 } from '@msimcity/shared';
 import type { NetClient } from './net';
+import { EMBED, rg } from './embed';
 import type { ClientWorld } from './world';
 import type { AdvertsView } from './render/adverts';
 
@@ -15,7 +16,7 @@ import type { AdvertsView } from './render/adverts';
  * the state of its posters. The server checks and charges everything (server sim/adverts.ts); this only shows and asks.
  */
 
-const money = (n: number) => '$' + Math.round(n).toLocaleString();
+const money = (n: number) => (EMBED ? rg(n) : '$' + Math.round(n).toLocaleString());
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const ICON_CHARS: Record<string, string> = { house: '⌂', coin: '$', star: '★', tree: '♣', clock: '◷', compass: '✦', heart: '♥', cap: '▲' };
 
@@ -93,13 +94,13 @@ export class AdPanel {
     if (this.picking === null) return false;
     const [dx, dy] = this.d.world.doorOf(x, y);
     const h = adHostAt(this.env, dx, dy);
-    if (!h) { this.d.toast('info', 'No frame on that building: the glowing ones are free to rent'); return true; }
+    if (!h) { this.d.toast('info', 'Bu binada afiş yeri yok: parlayanlar kiralanabilir'); return true; }
     for (let i = 0; i * AD_STRIDE < h.slots.length; i++) {
       if (this.d.view.rental(dx, dy, i) || !adSlotOpen(this.env, h, i, dx, dy)) continue;
       this.d.net.send({ t: 'adRent', campaign: this.picking, slots: [[dx, dy, i]] });
       return true;
     }
-    this.d.toast('info', 'That frame is taken: pick a glowing one');
+    this.d.toast('info', 'Bu afiş yeri dolu: parlayan birini seç');
     return true;
   }
 
@@ -185,9 +186,9 @@ export class AdPanel {
     const me = this.me, d = this.d;
     if (!me) { this.el.innerHTML = ''; return; }
     const unlocked = hasFeature(me.tech, 'adverts');
-    let html = `<div class="ahead"><h2>Campaigns</h2><button class="chip" id="adClose">✕</button></div>`;
+    let html = `<div class="ahead"><h2>Reklam kampanyaları</h2><button class="chip" id="adClose">✕</button></div>`;
     if (!unlocked) {
-      html += `<p class="amuted">${esc(techFor('adverts')?.name ?? 'Advertising')} (tech tree, T) opens the empty frames on shops, bus shelters and building sites: rent them and put your own posters up.</p><button class="abtn" id="adTech">Open the tech tree</button>`;
+      html += `<p class="amuted">${esc(techFor('adverts')?.name ?? 'Reklamcılık')} teknolojisi dükkân, durak ve şantiyelerdeki boş afiş yerlerini açar: kirala ve kendi afişlerini as.</p><button class="abtn" id="adTech">Teknoloji ağacını aç</button>`;
       this.el.innerHTML = html;
       this.el.querySelector<HTMLButtonElement>('#adTech')!.onclick = () => d.openTech();
       this.el.querySelector<HTMLButtonElement>('#adClose')!.onclick = () => this.toggle(false);
@@ -198,27 +199,27 @@ export class AdPanel {
     const dr = this.draft;
     const { text } = this.draftText();
     const look = packLook(dr.layout, dr.icon, dr.palette);
-    html += `<div class="aform${this.showForm ? '' : ' shut'}"><div class="asect" id="adFormToggle">${this.showForm ? '▾' : '▸'} New campaign <span class="amuted">${money(AD.campaignCost)} for the artwork</span></div>`;
+    html += `<div class="aform${this.showForm ? '' : ' shut'}"><div class="asect" id="adFormToggle">${this.showForm ? '▾' : '▸'} Yeni kampanya <span class="amuted">tasarım ${money(AD.campaignCost)}</span></div>`;
     if (this.showForm) {
-      html += `<div class="arow"><span class="alab">Theme</span>${AD_THEMES.map((t, i) => `<button class="achip${i === dr.theme ? ' on' : ''}" data-theme="${i}">${t}</button>`).join('')}</div>`;
-      html += `<div class="arow col"><span class="alab">Says</span>${AD_CLAIMS.map((c, i) => c.theme === dr.theme ? `<label class="aclaim"><input type="radio" name="adclaim" value="${i}"${i === dr.claim ? ' checked' : ''}> ${esc(c.text)}</label>` : '').join('')}</div>`;
+      html += `<div class="arow"><span class="alab">Tema</span>${AD_THEMES.map((t, i) => `<button class="achip${i === dr.theme ? ' on' : ''}" data-theme="${i}">${t}</button>`).join('')}</div>`;
+      html += `<div class="arow col"><span class="alab">Slogan</span>${AD_CLAIMS.map((c, i) => c.theme === dr.theme ? `<label class="aclaim"><input type="radio" name="adclaim" value="${i}"${i === dr.claim ? ' checked' : ''}> ${esc(c.text.replace(/\{(place|building)\}/g, '…'))}</label>` : '').join('')}</div>`;
       const claim = AD_CLAIMS[dr.claim];
       if (claim.needs === 'place') {
         const ps = this.myParcels();
-        html += `<div class="arow"><span class="alab">About</span>${ps.length ? `<select id="adTarget">${ps.map((p, i) => `<option value="${i}"${i === dr.target ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select>` : '<span class="amuted">buy a parcel first</span>'}</div>`;
+        html += `<div class="arow"><span class="alab">About</span>${ps.length ? `<select id="adTarget">${ps.map((p, i) => `<option value="${i}"${i === dr.target ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select>` : '<span class="amuted">önce bir arsa al</span>'}</div>`;
       } else if (claim.needs === 'building') {
         const ws = this.myWorkplaces();
-        html += `<div class="arow"><span class="alab">About</span>${ws.length ? `<select id="adWork">${ws.map((b) => `<option value="${b.x},${b.y}"${`${b.x},${b.y}` === dr.workplace ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select>` : '<span class="amuted">no named workplace on your land yet</span>'}</div>`;
+        html += `<div class="arow"><span class="alab">About</span>${ws.length ? `<select id="adWork">${ws.map((b) => `<option value="${b.x},${b.y}"${`${b.x},${b.y}` === dr.workplace ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select>` : '<span class="amuted">arazinde henüz isimli bir işyeri yok</span>'}</div>`;
       }
-      html += `<div class="arow"><span class="alab">Colours</span>${AD_PALETTES.map((p, i) => `<button class="aswatch${i === dr.palette ? ' on' : ''}" data-pal="${i}" title="${p.name}" style="background:${p.bg};border-color:${p.accent}"></button>`).join('')}</div>`;
-      html += `<div class="arow"><span class="alab">Layout</span>${AD_LAYOUTS.map((l, i) => `<button class="achip${i === dr.layout ? ' on' : ''}" data-layout="${i}">${l}</button>`).join('')}<span class="alab" style="margin-left:6px">Icon</span>${AD_ICONS.map((ic, i) => `<button class="achip ic${i === dr.icon ? ' on' : ''}" data-icon="${i}" title="${ic}">${ICON_CHARS[ic]}</button>`).join('')}</div>`;
+      html += `<div class="arow"><span class="alab">Renkler</span>${AD_PALETTES.map((p, i) => `<button class="aswatch${i === dr.palette ? ' on' : ''}" data-pal="${i}" title="${p.name}" style="background:${p.bg};border-color:${p.accent}"></button>`).join('')}</div>`;
+      html += `<div class="arow"><span class="alab">Düzen</span>${AD_LAYOUTS.map((l, i) => `<button class="achip${i === dr.layout ? ' on' : ''}" data-layout="${i}">${l}</button>`).join('')}<span class="alab" style="margin-left:6px">Simge</span>${AD_ICONS.map((ic, i) => `<button class="achip ic${i === dr.icon ? ' on' : ''}" data-icon="${i}" title="${ic}">${ICON_CHARS[ic]}</button>`).join('')}</div>`;
       html += `<div class="aprev">${this.posterPreview(text ?? '…', look, 176, 88)}${this.posterPreview(text ?? '…', look, 66, 88)}</div>`;
-      html += `<button class="abtn" id="adCreate"${text && mine.length < AD.maxCampaigns ? '' : ' disabled'}>${mine.length >= AD.maxCampaigns ? `${AD.maxCampaigns} campaigns at most` : `Create campaign (${money(AD.campaignCost)})`}</button>`;
+      html += `<button class="abtn" id="adCreate"${text && mine.length < AD.maxCampaigns ? '' : ' disabled'}>${mine.length >= AD.maxCampaigns ? `en çok ${AD.maxCampaigns} kampanya` : `Kampanya oluştur (${money(AD.campaignCost)})`}</button>`;
     }
     html += '</div>';
     // ---- the player's campaigns
     const tick = d.liveTick();
-    if (!mine.length) html += `<p class="amuted">No campaigns yet. Make one above, then rent frames for it: the glowing frames on shops, shelters and hoardings.</p>`;
+    if (!mine.length) html += `<p class="amuted">Henüz kampanya yok. Yukarıdan bir tane oluştur, sonra afiş yeri kirala: dükkân, durak ve panolardaki parlayan yerler.</p>`;
     for (const c of mine) {
       const slots = this.slotsOf(c.id);
       const cost = slots.reduce((a, s) => a + AD_SIZE[s.size].rent, 0);
@@ -227,15 +228,15 @@ export class AdPanel {
       const picking = this.picking === c.id;
       html += `<div class="acamp${picking ? ' picking' : ''}">
         <div class="acrow">${this.posterPreview(c.text, c.look, 72, 36)}<div class="actext"><b>${esc(c.text)}</b><span class="amuted">${AD_THEMES[c.theme]} · since day ${c.created + 1}</span></div></div>
-        <div class="acstats"><span><b>${slots.length}</b> frame${slots.length === 1 ? '' : 's'}</span><span><b>${money(cost)}</b> a day</span><span>${slots.length ? `posters <b>${wearWords(mean)}</b>${worst >= AD.wreckedAt ? ' <i class="bad">one needs replacing</i>' : ''}` : 'nothing up yet'}</span></div>
+        <div class="acstats"><span><b>${slots.length}</b> afiş yeri</span><span>günde <b>${money(cost)}</b></span><span>${slots.length ? `afişler <b>${wearWords(mean)}</b>${worst >= AD.wreckedAt ? ' <i class="bad">biri yenilenmeli</i>' : ''}` : 'henüz afiş yok'}</span></div>
         ${slots.length ? `<div class="awear">${slots.slice(0, 24).map((s) => `<i title="${s.size}: ${wearWords(s.wear)}" style="--w:${Math.round(100 - s.wear * 100)}%"></i>`).join('')}</div>` : ''}
-        <div class="abtns"><button class="achip${picking ? ' on' : ''}" data-pick="${c.id}">${picking ? 'Done picking' : 'Pick frames'}</button><button class="achip" data-near="${c.id}">Rent 3 nearest</button>${slots.length ? `<button class="achip" data-down="${c.id}">Take all down</button>` : ''}<button class="achip warn" data-drop="${c.id}">End</button></div>
-        ${picking ? '<div class="ahint">Click a building with a glowing frame to rent it. Frames on your own frontage cost you nothing: the rent comes back to you.</div>' : ''}
+        <div class="abtns"><button class="achip${picking ? ' on' : ''}" data-pick="${c.id}">${picking ? 'Seçim bitti' : 'Afiş yeri seç'}</button><button class="achip" data-near="${c.id}">En yakın 3 yeri kirala</button>${slots.length ? `<button class="achip" data-down="${c.id}">Hepsini indir</button>` : ''}<button class="achip warn" data-drop="${c.id}">Bitir</button></div>
+        ${picking ? '<div class="ahint">Kiralamak için parlayan afiş yeri olan bir binaya tıkla. Kendi cephendeki yerler sana bir şeye mal olmaz: kira sana döner.</div>' : ''}
       </div>`;
       void tick;
     }
     // ---- reach, honestly
-    html += `<p class="areach"><b>Who's noticing?</b> Townsfolk walk past without taking much in for now: people will start to notice posters, and change their minds about where to live and work, in a coming update. Until then a campaign puts your name on the street, and frontage owners collect the rent.</p>`;
+    html += `<p class="areach"><b>Kimin dikkatini çekiyor?</b> Şimdilik şehirliler afişlere pek bakmadan geçiyor; ileride afişler nerede yaşayıp çalışacaklarına etki edecek. O zamana kadar kampanya adını sokakta duyurur, cephe sahipleri de kirayı alır.</p>`;
     this.el.innerHTML = html;
     const q = <T extends HTMLElement>(sel: string) => this.el.querySelectorAll<T>(sel);
     this.el.querySelector<HTMLButtonElement>('#adClose')!.onclick = () => this.toggle(false);
@@ -261,7 +262,7 @@ export class AdPanel {
     q<HTMLButtonElement>('[data-pick]').forEach((b) => b.onclick = () => { const id = Number(b.dataset.pick); this.pick(this.picking === id ? null : id); });
     q<HTMLButtonElement>('[data-near]').forEach((b) => b.onclick = () => { const [x, y] = d.centre(); d.net.send({ t: 'adRent', campaign: Number(b.dataset.near), near: { x, y, n: 3 } }); });
     q<HTMLButtonElement>('[data-down]').forEach((b) => b.onclick = () => d.net.send({ t: 'adEnd', campaign: Number(b.dataset.down) }));
-    q<HTMLButtonElement>('[data-drop]').forEach((b) => b.onclick = () => { if (confirm('End this campaign? Its posters come down.')) d.net.send({ t: 'adEnd', campaign: Number(b.dataset.drop), drop: true }); });
+    q<HTMLButtonElement>('[data-drop]').forEach((b) => b.onclick = () => { if (confirm('Bu kampanya bitsin mi? Afişleri indirilir.')) d.net.send({ t: 'adEnd', campaign: Number(b.dataset.drop), drop: true }); });
   }
 
   /** A campaign's rented frames with their size and wear now. */

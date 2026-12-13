@@ -1588,6 +1588,12 @@ attachEmbed({
   closeBuilding: () => closeBuilding(), closeParcel: () => closeParcel(),
   focus: (x, y) => { following = false; rig.target.set(x + 0.5, 0, y + 0.5); rig.dist = Math.min(rig.dist, 30); },
   me: () => world.myPlayer?.id,
+  panels: {
+    lines: { el: () => document.getElementById('linesPanel'), open: (on) => lines.toggle(on) },
+    traffic: { el: () => document.getElementById('trafficPanel'), open: (on) => trafficPanel.toggle(on) },
+    policies: { el: () => document.getElementById('policies'), open: (on) => { policies.toggle(on); if (on) policies.show(world.myPlayer); } },
+    ads: { el: () => document.getElementById('adverts'), open: (on) => { adPanel.toggle(on); if (on) adPanel.show(world.myPlayer, false); } },
+  },
 });
 (window as any).msc = { power, tv, tvDebug, adPanel, moment, fireworks, ranks, mapMode, metroMeta, ferryMeta, viewString: () => rig.shotString(lighting.mode === 'fixed' ? lighting.fixedHour : undefined), underground, setUnder, lines, world, rig, input, net, views, lighting, buildings, landmarks, bridges, citizens, lights, roads, liveTick, liveTickF, planes, helis, boats, boatMock, airfield, trains, rail, renderer, scene, streamChunks, streamWindow, subscribed, ui, selectCitizen, selectVehicle, vehicle: () => selectedVehicle, setHeat, routeView, routeInfo: () => routeInfo, setEduHeat, fpv, issuesView, firesView, gravesView, openDeceased, problems, overlayMenu, overlayMap, trafficPanel, streetRules, selectTile, policies, junctions, state: () => ({ selectedParcel, panelShown, selectedCitizen, following, subscribed: subscribed.size }) };
 void localIndex;

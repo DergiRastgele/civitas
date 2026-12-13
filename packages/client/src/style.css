@@ -563,3 +563,10 @@ canvas.cur-bulldoze { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w
 body.embed > *:not(#c):not(#ui):not(script) { display: none !important; }
 body.embed #ui > * { display: none !important; }
 body.embed #c { cursor: default; }
+/* the game's own panels the site opens (embed.ts panel()): only while asked for, in the site's colours, clear of its bars */
+body.embed { --bg: #15120e; --panel: rgba(30, 26, 21, 0.96); --line: rgba(255, 236, 200, 0.12); --fg: #eee7da; --muted: #a99e8c; --accent: #c9a24a; }
+body.embed #ui > [data-embed-show]:not(.hidden) {
+  display: block !important; position: fixed !important; top: 64px !important; right: 300px !important; left: auto !important; bottom: auto !important;
+  max-height: calc(100vh - 150px) !important; max-width: min(440px, calc(100vw - 320px)) !important; overflow: auto !important; border-radius: 12px !important;
+}
+@media (max-width: 640px) { body.embed #ui > [data-embed-show]:not(.hidden) { right: 10px !important; left: 10px !important; max-width: none !important; top: 110px !important; } }

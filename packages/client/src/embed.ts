@@ -17,7 +17,9 @@ const ALLOWED = new Set([typeof location !== 'undefined' ? location.origin : '',
 let parentOrigin = '';
 /** city units per RG (the site's rate); amounts the scene still shows (the road tool's cost chip) are written in RG */
 let rate = 1000;
-export const rg = (n: number) => `${(n / rate).toLocaleString('tr-TR', { maximumFractionDigits: n / rate < 1 ? 3 : 2 })} RG`;
+/** "$0.50 a day" → "0,001 RG a day" in embed mode (texts the game builds with dollars) */
+export const cash = (s: string) => (EMBED ? s.replace(/\$([0-9][0-9.,]*)/g, (_, n: string) => rg(Number(n.replace(/,/g, '')))) : s);
+export const rg = (n: number) => { const v = n / rate; return `${v.toLocaleString('tr-TR', v && Math.abs(v) < 1 ? { maximumSignificantDigits: 2 } : { maximumFractionDigits: 2 })} RG`; };
 
 const post = (m: Record<string, unknown>) => { if (EMBED && parentOrigin) window.parent.postMessage({ type: 'mahalle:state', ...m }, parentOrigin); };
 
@@ -40,6 +42,8 @@ interface Host {
   closeParcel(): void;
   focus(x: number, y: number): void;
   me(): string | undefined;
+  /** the game's own panels the site opens on request (lines, traffic, policies, ads): their element and how to open/close them */
+  panels: Record<string, { el(): HTMLElement | null; open(on: boolean): void }>;
 }
 
 /** Hooks the UI's outputs (money, tool, clock, panels, toasts) to messages, and the parent's commands to the game. */
@@ -67,9 +71,13 @@ export function attachEmbed(h: Host) {
       case 'closeParcel': return h.closeParcel();
       case 'focus': return h.focus(Number(m.x), Number(m.y));
       case 'rate': if (Number(m.rate) > 0) rate = Number(m.rate); return;
+      case 'panel': return panel(h, String(m.name), m.on !== false);
     }
   });
   window.parent.postMessage({ type: 'mahalle:ready' }, '*');
+  // a panel closed from inside (its own ×, Esc) tells the parent too
+  const watch = new MutationObserver(() => post({ panels: openPanels(h) }));
+  setTimeout(() => { for (const p of Object.values(h.panels)) { const el = p.el(); if (el) watch.observe(el, { attributes: true, attributeFilter: ['class'] }); } }, 0);
 
   // the UI's outputs, unchanged inside (its DOM is hidden by body.embed), copied to the parent
   const ui = h.ui as unknown as Record<string, (...a: unknown[]) => unknown>;
@@ -89,6 +97,17 @@ export function attachEmbed(h: Host) {
   tap('hideBuilding', () => post({ building: null }));
   tap('setLocks', (tech: readonly string[]) => post({ tech: [...tech] }));
 }
+
+/** opens one of the game's own panels (shown in embed mode only while asked for, in the site's colours), closing the others */
+function panel(h: Host, name: string, on: boolean) {
+  for (const [n, p] of Object.entries(h.panels)) {
+    const el = p.el();
+    if (n === name) { if (el) { if (on) el.setAttribute('data-embed-show', ''); else el.removeAttribute('data-embed-show'); } p.open(on); }
+    else if (on && el && !el.classList.contains('hidden')) { el.removeAttribute('data-embed-show'); p.open(false); }
+  }
+  post({ panels: openPanels(h) });
+}
+const openPanels = (h: Host) => Object.entries(h.panels).filter(([, p]) => { const el = p.el(); return !!el && el.hasAttribute('data-embed-show') && !el.classList.contains('hidden'); }).map(([n]) => n);
 
 /** the tools and size ladders, with their costs in city units, for the parent's tool bar */
 function catalogue() {

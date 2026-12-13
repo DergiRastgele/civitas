@@ -6,6 +6,7 @@ import { StopMarks, type Mark } from './render/stopmarks';
 import { roofAnchor } from './render/issues';
 import { LineWatcher, StopSet, collectStops } from './linewatch';
 import type { NetClient } from './net';
+import { cash } from './embed';
 import type { ClientWorld } from './world';
 
 /**
@@ -23,7 +24,7 @@ import type { ClientWorld } from './world';
 
 const PALETTE = [0xd94f4f, 0x2f8fd6, 0x3fa34d, 0xe6a23c, 0x8e5bd6, 0x1fb5a8, 0xd65bab, 0x5c6270];
 const FAIL = 0xff3b30, WARN = 0xffb020, SUGGEST = 0x34c759;
-const TURN_KIND = ['dead end', 'junction', 'depot'];
+const TURN_KIND = ['çıkmaz', 'kavşak', 'garaj'];
 /** game minutes for a number of ticks */
 const minutes = (t: number) => Math.max(1, Math.round((t * 60) / TICKS_PER_HOUR));
 const RIBBON_Y = 0.075, RIBBON_W = 0.12, EDIT_W = 0.07;
@@ -126,7 +127,7 @@ export class LinesPanel {
     this.watcher = new LineWatcher(world);
     this.chip = document.createElement('button');
     this.chip.className = 'chip'; this.chip.id = 'linesBtn'; this.chip.textContent = 'lines';
-    this.chip.title = 'Bus lines: make a route from your stops, pick a number, colour and buses';
+    this.chip.title = 'Hatlar: duraklarından bir güzergâh kur, numara ve renk seç';
     document.getElementById('techBtn')!.before(this.chip);
     this.chip.onclick = () => this.toggle();
     this.el = document.createElement('div');
@@ -205,17 +206,17 @@ export class LinesPanel {
     if (!this.open || !this.draft) return false;
     const kind = this.world.kindIdAt(x, y);
     const mode = stopModeOf(kind);
-    if (!mode) { this.toast('error', 'Click bus stops, rail stations, underground stations or ferry piers to add them to the line'); return true; }
-    if (this.draft.mode && this.draft.stops.length && mode !== this.draft.mode) { this.toast('error', this.draft.mode === 'rail' ? 'This is a rail line: click rail stations' : this.draft.mode === 'metro' ? 'This is an underground line: click underground stations' : this.draft.mode === 'ferry' ? 'This is a river bus line: click ferry piers' : 'This is a bus line: click bus stops'); return true; }
+    if (!mode) { this.toast('error', 'Hatta eklemek için otobüs durağı, tren istasyonu, metro istasyonu veya vapur iskelesine tıkla'); return true; }
+    if (this.draft.mode && this.draft.stops.length && mode !== this.draft.mode) { this.toast('error', this.draft.mode === 'rail' ? 'Bu bir tren hattı: tren istasyonlarına tıkla' : this.draft.mode === 'metro' ? 'Bu bir metro hattı: metro istasyonlarına tıkla' : this.draft.mode === 'ferry' ? 'Bu bir vapur hattı: vapur iskelelerine tıkla' : 'Bu bir otobüs hattı: otobüs duraklarına tıkla'); return true; }
     const me = this.world.myPlayer;
-    if (mode === 'ferry' && me && !hasFeature(me.tech, 'ferry') && !me.devUnlimited) { this.toast('error', `${techFor('ferry')?.name ?? 'River buses'} is needed before you can run ferry lines (T for the tech tree)`); return true; }
+    if (mode === 'ferry' && me && !hasFeature(me.tech, 'ferry') && !me.devUnlimited) { this.toast('error', `Vapur hattı için önce ${techFor('ferry')?.name ?? 'vapur'} teknolojisi gerekli`); return true; }
     if (mode === 'rail' || mode === 'metro' || mode === 'ferry') [x, y] = this.world.doorOf(x, y); // a station or pier is several tiles: the line knows it by its door
     const p = this.world.parcelAt(x, y);
-    if (!p || !this.world.mayEdit(p.owner)) { this.toast('error', 'Lines can only use stops on your own land'); return true; }
+    if (!p || !this.world.mayEdit(p.owner)) { this.toast('error', 'Hatlar yalnızca kendi arazindeki durakları kullanabilir'); return true; }
     const st = this.draft.stops;
     if (st.length && st[st.length - 1].x === x && st[st.length - 1].y === y) return true;
     const most = STOPS_MAX(mode);
-    if (st.length >= most) { this.toast('error', `A line has at most ${most} ${mode === 'metro' ? 'stations' : mode === 'ferry' ? 'piers' : 'stops'}`); return true; }
+    if (st.length >= most) { this.toast('error', `Bir hatta en çok ${most} ${mode === 'metro' ? 'istasyon' : mode === 'ferry' ? 'iskele' : 'durak'} olur`); return true; }
     st.push({ x, y });
     this.draft.mode = mode;
     this.changed();
@@ -273,7 +274,7 @@ export class LinesPanel {
     if (save) { save.disabled = !this.canSave(d); save.textContent = this.saveLabel(d); }
   }
   private canSave(d: Draft) { return d.stops.length >= 2 && !this.current()?.problem?.fatal; }
-  private saveLabel(d: Draft) { return `save line${d.mode === 'metro' && this.current()?.cost ? ` · $${this.current()!.cost!.toLocaleString('en-GB')}` : ''}`; }
+  private saveLabel(d: Draft) { return `hattı kaydet${d.mode === 'metro' && this.current()?.cost ? ` · ${cash('$' + this.current()!.cost!)}` : ''}`; }
 
   // ---- watching the world while a line is edited (linewatch.ts) ----------------------------------
 
@@ -332,10 +333,10 @@ export class LinesPanel {
     else if (this.world.spectate) return; // a read-only showcase: the panel only lists the lines
     else if (act === 'new') {
       const me = this.world.myPlayer;
-      if (me && !hasFeature(me.tech, 'lines') && !me.devUnlimited) { this.toast('error', `${techFor('lines')?.name ?? 'Public transport'} is needed before you can run bus lines (T for the tech tree)`); return; }
+      if (me && !hasFeature(me.tech, 'lines') && !me.devUnlimited) { this.toast('error', `Otobüs hattı için önce ${techFor('lines')?.name ?? 'toplu taşıma'} teknolojisi gerekli`); return; }
       this.startDraft();
     } else if (act === 'edit') { const l = this.lines.find((x) => x.id === id); if (l) this.startDraft(l); }
-    else if (act === 'delete') { if (confirm(`Delete line ${this.lines.find((x) => x.id === id)?.number}?`)) this.net.send({ t: 'line', op: 'delete', id }); }
+    else if (act === 'delete') { if (confirm(`${this.lines.find((x) => x.id === id)?.number} numaralı hat silinsin mi?`)) this.net.send({ t: 'line', op: 'delete', id }); }
     else if (act === 'cancel') { this.draft = null; this.preview = null; this.watcher.drop(); this.render(); this.dirty = true; }
     else if (act === 'save' && d) this.net.send({ t: 'line', op: 'save', line: { id: d.id, number: d.number, colour: d.colour, loop: d.loop, vehicles: d.vehicles, stops: d.stops, ...(d.mode === 'metro' || d.mode === 'ferry' ? { name: (d.name ?? '').trim() } : {}) } });
     else if (act === 'rm' && d) { d.stops.splice(id, 1); if (!d.stops.length && !d.id) d.mode = undefined; this.changed(); }
@@ -355,34 +356,34 @@ export class LinesPanel {
   private render() {
     if (!this.open) return;
     const d = this.draft;
-    let html = `<div class="lhead"><h3>${d ? (d.id ? `Edit line ${d.number}` : 'New line') : 'Lines'}</h3><button class="chip" data-act="close" title="close">✕</button></div>`;
+    let html = `<div class="lhead"><h3>${d ? (d.id ? `${d.number} numaralı hattı düzenle` : 'Yeni hat') : 'Toplu taşıma hatları'}</h3><button class="chip" data-act="close" title="kapat">✕</button></div>`;
     if (!d) {
       const mine = this.listed(), ro = this.world.spectate;
-      if (!mine.length && ro) html += `<div class="lempty">No lines run here.</div>`;
-      else if (!mine.length) html += `<div class="lempty">No lines yet. Place bus stops beside plain stretches of road (Bus stop tool), a bus depot nearby (its staff drive the buses), then make a line here.</div>`;
+      if (!mine.length && ro) html += `<div class="lempty">Burada çalışan hat yok.</div>`;
+      else if (!mine.length) html += `<div class="lempty">Henüz hat yok. Düz yol kenarlarına otobüs durağı, yakınına bir otobüs garajı koy (garaj personeli otobüsleri kullanır), sonra buradan hat kur.</div>`;
       for (const l of mine) {
         const ok = l.status === 'running';
-        html += `<div class="lrow"><div class="ltop">${lineBadge(l.number, l.colour)}<span class="lname">${l.mode === 'metro' ? `underground · ${l.name ? `${esc(l.name)} · ` : ''}` : l.mode === 'ferry' ? `river bus · ${l.name ? `${esc(l.name)} · ` : ''}` : l.mode === 'rail' ? (isFreightYardKind(this.world.kindIdAt(l.stops[0].x, l.stops[0].y)) ? 'freight · ' : 'rail · ') : ''}${l.loop ? 'loop' : 'there and back'} · ${l.stops.length} ${l.mode === 'bus' ? 'stops' : l.mode === 'ferry' ? 'piers' : 'stations'}</span>
-          ${ro ? '' : `<button class="chip" data-act="edit" data-id="${l.id}">edit</button><button class="chip" data-act="delete" data-id="${l.id}" title="delete">✕</button>`}</div>
+        html += `<div class="lrow"><div class="ltop">${lineBadge(l.number, l.colour)}<span class="lname">${l.mode === 'metro' ? `metro · ${l.name ? `${esc(l.name)} · ` : ''}` : l.mode === 'ferry' ? `vapur · ${l.name ? `${esc(l.name)} · ` : ''}` : l.mode === 'rail' ? (isFreightYardKind(this.world.kindIdAt(l.stops[0].x, l.stops[0].y)) ? 'yük · ' : 'tren · ') : ''}${l.loop ? 'ring' : 'gidiş-dönüş'} · ${l.stops.length} ${l.mode === 'bus' ? 'durak' : l.mode === 'ferry' ? 'iskele' : 'istasyon'}</span>
+          ${ro ? '' : `<button class="chip" data-act="edit" data-id="${l.id}">düzenle</button><button class="chip" data-act="delete" data-id="${l.id}" title="sil">✕</button>`}</div>
           <div class="lstat"><span class="${ok ? '' : 'bad'}">${esc(l.status)}</span> · ${VEHICLE[l.mode]?.[1] ?? 'vehicles'} ${l.inService}/${l.vehicles}</div>
           <div class="lstat">riders ${l.ridersToday} today, ${l.ridersYesterday} yesterday · fares $${Math.round(l.faresToday)}</div>
-          <div class="lstops">${l.stops.map((s, i) => `<span title="${l.stopBoardings[i] ?? 0} boarded today">${esc(this.nameOf(s.x, s.y))}</span>`).join(' → ')}${l.loop ? ' ↺' : ' ⇄'}</div></div>`;
+          <div class="lstops">${l.stops.map((s, i) => `<span title="bugün ${l.stopBoardings[i] ?? 0} kişi bindi">${esc(this.nameOf(s.x, s.y))}</span>`).join(' → ')}${l.loop ? ' ↺' : ' ⇄'}</div></div>`;
       }
-      if (!ro) html += `<button class="chip lnew" data-act="new">+ new line</button>`;
-      if (!ro) html += `<div class="lhint">Fares $${TRANSIT.fare} a ride (children free, retirees half) go to you. Buses run ${hm(TRANSIT.serviceStart * TICKS_PER_HOUR)}–${hm(TRANSIT.serviceEnd * TICKS_PER_HOUR)}, one per driver on shift at your depot. Trains run 05:00–01:00 on your track between your rail stations (click stations instead of stops); click freight yards for a freight line, which carries industry's containers instead of passengers. Underground lines run on tunnels the server bores between your underground stations (click those instead): the view drops below ground while you edit. River buses sail between your ferry piers (click those for a ferry line).</div>`;
+      if (!ro) html += `<button class="chip lnew" data-act="new">+ yeni hat</button>`;
+      if (!ro) html += `<div class="lhint">Biniş başına ${cash('$' + TRANSIT.fare)} bilet ücreti (çocuklar ücretsiz, emekliler yarı) sana gelir. Otobüsler ${hm(TRANSIT.serviceStart * TICKS_PER_HOUR)}–${hm(TRANSIT.serviceEnd * TICKS_PER_HOUR)} arası, garajındaki vardiyadaki her şoför için bir tane çalışır. Trenler 05:00–01:00 arası tren istasyonların arasındaki kendi rayında çalışır (durak yerine istasyonlara tıkla); yük hattı için yük terminallerine tıkla, yolcu yerine sanayinin konteynerlerini taşır. Metro hatları metro istasyonların arasında açılan tünellerde çalışır (onlara tıkla): düzenlerken görünüm yerin altına iner. Vapurlar iskelelerin arasında sefer yapar (vapur hattı için onlara tıkla).</div>`;
     } else {
       html += `<div class="lform">
-        <label>Number <input name="number" type="number" min="1" max="999" value="${d.number}"></label>
+        <label>Numara <input name="number" type="number" min="1" max="999" value="${d.number}"></label>
         <label>${d.mode === 'bus' || !d.mode ? 'Buses' : d.mode === 'ferry' ? 'Boats' : 'Trains'} <input name="vehicles" type="number" min="0" max="${VEHICLES_MAX(d.mode)}" value="${d.vehicles}"></label>
       </div>
-      ${d.mode === 'metro' || d.mode === 'ferry' ? `<label class="lname-in">Name <input name="lname" type="text" maxlength="24" placeholder="${d.mode === 'ferry' ? 'RB1' : 'Central'}" value="${esc(d.name ?? '')}"></label>` : ''}
-      <div class="lsw">${PALETTE.map((c) => `<button class="sw${c === d.colour ? ' on' : ''}" data-act="swatch" data-c="${c}" style="background:${hex(c)}" title="${hex(c)}"></button>`).join('')}<input name="colour" type="color" value="${hex(d.colour)}" title="any colour"></div>
-      <div class="lmode"><button class="chip${d.loop ? ' on' : ''}" data-act="mode" data-v="loop">loop ↺</button><button class="chip${d.loop ? '' : ' on'}" data-act="mode" data-v="back">there and back ⇄</button></div>
-      <div class="lsect">Stops in order <span>${d.stops.length}</span></div>
-      ${d.stops.length ? `<ol class="lstoplist">${d.stops.map((s, i) => `<li>${esc(this.nameOf(s.x, s.y))} <span class="lxy">(${s.x}, ${s.y})</span><button class="lrm" data-act="rm" data-id="${i}" title="remove">✕</button></li>`).join('')}</ol>` : ''}
+      ${d.mode === 'metro' || d.mode === 'ferry' ? `<label class="lname-in">Ad <input name="lname" type="text" maxlength="24" placeholder="${d.mode === 'ferry' ? 'V1' : 'Merkez'}" value="${esc(d.name ?? '')}"></label>` : ''}
+      <div class="lsw">${PALETTE.map((c) => `<button class="sw${c === d.colour ? ' on' : ''}" data-act="swatch" data-c="${c}" style="background:${hex(c)}" title="${hex(c)}"></button>`).join('')}<input name="colour" type="color" value="${hex(d.colour)}" title="istediğin renk"></div>
+      <div class="lmode"><button class="chip${d.loop ? ' on' : ''}" data-act="mode" data-v="loop">ring ↺</button><button class="chip${d.loop ? '' : ' on'}" data-act="mode" data-v="back">gidiş-dönüş ⇄</button></div>
+      <div class="lsect">Sıradaki duraklar <span>${d.stops.length}</span></div>
+      ${d.stops.length ? `<ol class="lstoplist">${d.stops.map((s, i) => `<li>${esc(this.nameOf(s.x, s.y))} <span class="lxy">(${s.x}, ${s.y})</span><button class="lrm" data-act="rm" data-id="${i}" title="çıkar">✕</button></li>`).join('')}</ol>` : ''}
       <div class="lrbox">${this.routeHtml(d)}</div>
-      <div class="lhint">${d.mode === 'ferry' ? `Click your ferry piers in the order the river buses should call: they sail the water between them, under every bridge, on water at least three tiles wide. One line calls at a pier. ${d.loop ? 'The last pier runs back round to the first.' : 'Boats call everywhere on the way back, and pass each other on the river.'}` : d.mode === 'metro' ? `Click your underground stations in the order trains should call. The tunnel is bored when you save: new tunnel in amber, crossovers ringed, the cost on the button. Lines share no tunnel except at crossovers, and every station needs its own platform. ${d.loop ? 'The last station runs back round to the first, one way.' : 'Trains run out in one bore and home in the other.'}` : d.mode === 'rail' ? `Click your rail stations in the order trains should call; consecutive stations must be joined by track, and no other line may use it. ${d.loop ? 'The track must lead from the last station back round to the first; the loop takes as many trains as fit.' : 'Trains reverse at the ends and call everywhere on the way back; one track runs one train.'}` : `Click your bus stops (or rail stations, for a rail line) on the map in the order the bus should call: the road between them fills in, the shortest way a bus can drive. ${d.loop ? 'The last stop runs back to the first.' : 'Buses call at every stop on the way back.'} Where a bus has to turn round it goes round a block or a roundabout, or turns at a dead end or a junction. Backspace or right-click takes the last stop off.`}</div>
-      <div class="lbtns"><button class="chip" data-act="undo" ${d.stops.length ? '' : 'disabled'}>undo stop</button><button class="chip" data-act="cancel">cancel</button><button class="chip on" data-act="save" ${this.canSave(d) ? '' : 'disabled'}>${this.saveLabel(d)}</button></div>`;
+      <div class="lhint">${d.mode === 'ferry' ? `Vapur iskelelerine vapurun uğrayacağı sırayla tıkla: aralarındaki suda, köprülerin altından, en az üç kare genişliğindeki suda giderler. Bir iskeleye tek hat uğrar. ${d.loop ? 'Son iskeleden ilkine döner.' : 'Dönüşte her iskeleye uğrar, vapurlar nehirde birbirinin yanından geçer.'}` : d.mode === 'metro' ? `Metro istasyonlarına trenin uğrayacağı sırayla tıkla. Tünel kaydedince açılır: yeni tünel turuncu, makaslar halkalı, maliyet düğmede. Hatlar makaslar dışında tünel paylaşmaz, her istasyonun kendi peronu olmalı. ${d.loop ? 'Son istasyondan ilkine tek yönde döner.' : 'Trenler bir tüpte gider, diğerinde döner.'}` : d.mode === 'rail' ? `Tren istasyonlarına trenin uğrayacağı sırayla tıkla; ardışık istasyonlar rayla bağlı olmalı ve başka hat o rayı kullanamaz. ${d.loop ? 'Ray son istasyondan ilkine dönmeli; ringe sığdığı kadar tren girer.' : 'Trenler uçlarda geri döner ve dönüşte her istasyona uğrar; bir rayda bir tren çalışır.'}` : `Otobüs duraklarına haritada otobüsün uğrayacağı sırayla tıkla: aradaki yol, otobüsün gidebileceği en kısa yoldan dolar. ${d.loop ? 'Son duraktan ilkine döner.' : 'Otobüsler dönüşte her durağa uğrar.'} Otobüs geri dönmesi gerekince bir blok veya göbekli kavşağın etrafından ya da çıkmaz veya kavşakta döner. Backspace veya sağ tık son durağı çıkarır.`}</div>
+      <div class="lbtns"><button class="chip" data-act="undo" ${d.stops.length ? '' : 'disabled'}>durağı geri al</button><button class="chip" data-act="cancel">vazgeç</button><button class="chip on" data-act="save" ${this.canSave(d) ? '' : 'disabled'}>${this.saveLabel(d)}</button></div>`;
     }
     this.el.innerHTML = html;
     this.syncUnder();
@@ -399,17 +400,17 @@ export class LinesPanel {
   private routeHtml(d: Draft): string {
     if (d.stops.length < 2) return '';
     const p = this.current();
-    if (!p) return `<div class="lroute">routing…</div>`;
+    if (!p) return `<div class="lroute">güzergâh hesaplanıyor…</div>`;
     let html = '';
     if (p.ok && d.mode === 'metro') {
       const bored = (p.bore?.length ?? 0) / 2, cross = (p.crossovers?.length ?? 0) / 2;
-      html += `<div class="lroute">${p.length} tiles a lap${p.lapTicks ? ` · round trip ~${minutes(p.lapTicks)} min` : ''}</div>`;
-      html += `<div class="lroute" style="color:#${DIG.toString(16)}">${bored ? `${bored} tile${bored === 1 ? '' : 's'} of new tunnel${cross ? ` with ${cross} crossover${cross === 1 ? '' : 's'}` : ''} · $${(p.cost ?? 0).toLocaleString('en-GB')}` : 'all the tunnel is there already · $0'}</div>`;
+      html += `<div class="lroute">tur başına ${p.length} kare${p.lapTicks ? ` · tam tur ~${minutes(p.lapTicks)} dk` : ''}</div>`;
+      html += `<div class="lroute" style="color:#${DIG.toString(16)}">${bored ? `${bored} kare yeni tünel${cross ? `, ${cross} makas` : ''} · ${cash('$' + (p.cost ?? 0))}` : `tünelin tamamı hazır · ${cash('$0')}`}</div>`;
     } else if (p.ok) {
       const kinds: string[] = [];
       for (let i = 0; i < p.turns.length; i += 3) kinds.push(`${TURN_KIND[p.turns[i + 2]]} (${p.turns[i]}, ${p.turns[i + 1]})`);
-      const turns = kinds.length ? ` · turns round ${kinds.length === 1 ? 'once' : `${kinds.length} times`}` : '';
-      html += `<div class="lroute" title="${esc(kinds.length ? `turns round at: ${kinds.join(', ')}` : 'drives round without turning')}">${p.length} tiles a lap${p.lapTicks ? ` · round trip ~${minutes(p.lapTicks)} min` : ''}${turns}</div>`;
+      const turns = kinds.length ? ` · ${kinds.length === 1 ? 'bir kez' : `${kinds.length} kez`} geri döner` : '';
+      html += `<div class="lroute" title="${esc(kinds.length ? `döndüğü yerler: ${kinds.join(', ')}` : 'geri dönmeden tur atar')}">tur başına ${p.length} kare${p.lapTicks ? ` · tam tur ~${minutes(p.lapTicks)} dk` : ''}${turns}</div>`;
     }
     if (p.problem) html += `<div class="lprob ${p.problem.fatal ? 'bad' : 'warn'}">${esc(p.problem.message)}${p.problem.fix ? `<div class="lfix">${esc(p.problem.fix)}</div>` : ''}</div>`;
     return html;
