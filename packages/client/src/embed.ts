@@ -9,6 +9,7 @@
 import { TOOLS, type UI } from './ui';
 import { TOOL_LADDERS } from './picker';
 import type { ToolId } from './input';
+import { KIND_NAMES } from '@msimcity/shared';
 
 export const EMBED = typeof location !== 'undefined' && new URLSearchParams(location.search).has('embed');
 /** origins allowed to drive the game: this page's own (the site proxies the game under its domain) and VITE_EMBED_ORIGINS */
@@ -84,7 +85,7 @@ export function attachEmbed(h: Host) {
   tap('toast', (kind: string, msg: string) => post({ toast: { kind, msg } }));
   tap('notice', (text: string) => post({ toast: { kind: 'info', msg: text } }));
   tap('showParcel', (p: Record<string, unknown>, owner: { name?: string } | undefined, mine: boolean) => post({ parcel: { id: p.id, name: p.name, x: p.x, y: p.y, w: p.w, h: p.h, taxRate: p.taxRate, owner: owner?.name ?? null, mine } }));
-  tap('showBuilding', (info: Record<string, unknown>) => post({ building: JSON.parse(JSON.stringify(info)) }));
+  tap('showBuilding', (info: { kind: number; x: number; y: number }) => post({ building: { ...JSON.parse(JSON.stringify(info)), kindName: KIND_NAMES[info.kind] ?? '', ownName: h.ui.nameOf(info.x, info.y) } }));
   tap('hideBuilding', () => post({ building: null }));
   tap('setLocks', (tech: readonly string[]) => post({ tech: [...tech] }));
 }
