@@ -101,7 +101,7 @@ export default defineConfig(({ mode }) => ({
   server: { host: '0.0.0.0', port: 5173, strictPort: true, allowedHosts: true as const },
   preview: { host: '0.0.0.0', allowedHosts: true as const },
   define: { __LOCAL_ONLY__: JSON.stringify(mode === 'offline'), __BUILD__: JSON.stringify(BUILD) },
-  base: mode === 'offline' ? './' : '/',
+  base: mode === 'offline' ? './' : (process.env.BASE_PATH || '/'), // dergirastgele: BASE_PATH=/mahalle-oyun/ behind the site's proxy
   worker: { format: 'es' as const },
   build: {
     target: 'es2022', sourcemap: true,

@@ -10,8 +10,12 @@ COPY . .
 # GIT_SHA (a build arg) is the build id on the home page's footer: the image has no .git
 ARG GIT_SHA=
 ENV GIT_SHA=$GIT_SHA
+# dergirastgele: the client is served under the site's /mahalle-oyun/ (nginx strips the prefix before this server)
+ARG BASE_PATH=/
+ENV BASE_PATH=$BASE_PATH
 # the online client (dist/) and the offline build (dist-local/, served under /play/ so the home page can offer the in-browser game)
-RUN npm run build && npm run build:local
+# dergirastgele: the online client only (no /play/ offline build: the site embeds the shared world)
+RUN npm run build
 
 FROM node:20-alpine
 WORKDIR /app
@@ -25,7 +29,6 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/packages/shared ./packages/shared
 COPY --from=build /app/packages/server ./packages/server
 COPY --from=build /app/packages/client/dist ./packages/client/dist
-COPY --from=build /app/packages/client/dist-local ./packages/client/dist-local
 VOLUME /data
 EXPOSE 8080
 CMD ["npm", "start"]
