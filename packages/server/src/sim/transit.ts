@@ -796,7 +796,7 @@ export class BusService implements ModeService {
       };
       return out;
     }
-    if (K < 2) { out.problem = { message: 'A line needs at least two stops', tiles: [], fatal: true }; return out; }
+    if (K < 2) { out.problem = { message: 'Bir hatta en az iki durak olmalı', tiles: [], fatal: true }; return out; }
     const tiles = calls.map((si) => this.boardTile(line.stops[si])!);
     const depot = this.depotFor(line);
     const dk: [number, number] | null = depot ? [depot.x, depot.y] : null;
@@ -813,12 +813,12 @@ export class BusService implements ModeService {
     if (depot && !this.depotReaches(r, dk!)) {
       const s0 = line.stops[0], b0 = tiles[0], dr = this.depotRoad(dk!), gap = dr ? joinGap(this.w, dr, b0) : null;
       if (!dr) {
-        out.problem = { message: `Your bus depot at (${dk![0]}, ${dk![1]}) has no road at its door`, fix: 'Lay a road past the depot door', leg: [dk![0], dk![1], s0.x, s0.y], tiles: [dk![0], dk![1]], fatal: false };
+        out.problem = { message: `(${dk![0]}, ${dk![1]}) konumundaki otobüs garajının kapısında yol yok`, fix: 'Garaj kapısının önünden yol geçirin', leg: [dk![0], dk![1], s0.x, s0.y], tiles: [dk![0], dk![1]], fatal: false };
         return out;
       }
       out.problem = {
-        message: `No road from your bus depot to ${name(0)}`,
-        fix: gap?.length ? `Connect the depot's street: lay road over the ${gap.length / 2} tile${gap.length > 2 ? 's' : ''} marked, from (${gap[0]}, ${gap[1]})` : `Connect the depot's street to the line's roads`,
+        message: `Otobüs garajından ${name(0)} durağına yol yok`,
+        fix: gap?.length ? `Garajın sokağını bağlayın: (${gap[0]}, ${gap[1]}) noktasından başlayarak işaretli ${gap.length / 2} kareye yol döşeyin` : `Garajın sokağını hattın yollarına bağlayın`,
         stop: 0, leg: [dk![0], dk![1], s0.x, s0.y], tiles: gap ?? [], fatal: false,
       };
     }
@@ -828,17 +828,17 @@ export class BusService implements ModeService {
   private lapProblem(line: TransitLine, calls: number[], f: LapFail): LineProblem {
     const K = calls.length, i = calls[f.seg], j = calls[(f.seg + 1) % K];
     const a = line.stops[i], b = line.stops[j];
-    const A = `${stopName(a.x, a.y)} (stop ${i + 1})`, B = `${stopName(b.x, b.y)} (stop ${j + 1})`;
+    const A = `${stopName(a.x, a.y)} (${i + 1}. durak)`, B = `${stopName(b.x, b.y)} (${j + 1}. durak)`;
     const base = { from: i, to: j, leg: [a.x, a.y, b.x, b.y], tiles: [] as number[], fatal: true };
-    if (f.reason === 'same tile') return { ...base, message: `${A} and ${B} are served from the same road tile`, fix: 'Take one of them off the line, or move it along the street', tiles: [a.x, a.y, b.x, b.y] };
-    if (f.reason === 'too far') return { ...base, message: `${A} to ${B} is too far by road for a bus to plan`, fix: 'Add a stop between them' };
-    if (f.reason === 'no turn') return { ...base, message: `A bus from ${A} cannot get round to ${B}: there is nowhere on the way to turn round`, fix: 'Join the road into a loop, or give it a junction or a dead end to turn in' };
+    if (f.reason === 'same tile') return { ...base, message: `${A} ile ${B} aynı yol karesinden hizmet alıyor`, fix: 'Birini hattan çıkarın ya da sokak boyunca başka yere taşıyın', tiles: [a.x, a.y, b.x, b.y] };
+    if (f.reason === 'too far') return { ...base, message: `${A} ile ${B} arası yoldan otobüsün planlayamayacağı kadar uzak`, fix: 'Aralarına bir durak ekleyin' };
+    if (f.reason === 'no turn') return { ...base, message: `${A} durağından çıkan otobüs ${B} durağına dönemiyor: yolda dönebileceği bir yer yok`, fix: 'Yolu döngüye bağlayın ya da dönülebilecek bir kavşak veya çıkmaz ekleyin' };
     const gap = f.gap ?? [];
     const n = gap.length / 2;
     return {
-      ...base, tiles: gap, message: `No road joins ${A} to ${B}`,
-      fix: n > 1 ? `Connect the roads: lay road over the ${n} tiles marked, (${gap[0]}, ${gap[1]}) to (${gap[gap.length - 2]}, ${gap[gap.length - 1]})`
-        : n ? `Connect the roads: lay road on (${gap[0]}, ${gap[1]})` : 'Their streets are not joined: connect them with a road',
+      ...base, tiles: gap, message: `${A} ile ${B} arasında yol bağlantısı yok`,
+      fix: n > 1 ? `Yolları bağlayın: (${gap[0]}, ${gap[1]}) ile (${gap[gap.length - 2]}, ${gap[gap.length - 1]}) arasındaki işaretli ${n} kareye yol döşeyin`
+        : n ? `Yolları bağlayın: (${gap[0]}, ${gap[1]}) karesine yol döşeyin` : 'Sokakları birbirine bağlı değil: bir yolla bağlayın',
     };
   }
   /** The nearest free tile (within 4) to a stop where it could go instead: on the owner's land, empty, beside a plain stretch of road. */

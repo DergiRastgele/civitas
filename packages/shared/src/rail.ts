@@ -123,13 +123,13 @@ export function planTrack(path: readonly [number, number][], env: RailPaintEnv):
   const seen = new Set<string>();
   for (const p of path) {
     const k = `${p[0]},${p[1]}`;
-    if (seen.has(k)) return { ok: false, reason: 'Track cannot run over itself in one drag', path: pts };
+    if (seen.has(k)) return { ok: false, reason: 'Ray tek sürüklemede kendi üzerinden geçemez', path: pts };
     seen.add(k); pts.push([p[0], p[1]]);
   }
-  if (!pts.length) return { ok: false, reason: 'Drag along the ground to lay track', path: pts };
-  if (pts.length > RAIL_DRAG_MAX) return { ok: false, reason: `Lay at most ${RAIL_DRAG_MAX} tiles of track at a time`, path: pts };
+  if (!pts.length) return { ok: false, reason: 'Ray döşemek için zemin boyunca sürükleyin', path: pts };
+  if (pts.length > RAIL_DRAG_MAX) return { ok: false, reason: `Tek seferde en fazla ${RAIL_DRAG_MAX} kare ray döşeyin`, path: pts };
   for (let i = 1; i < pts.length; i++) {
-    if (Math.abs(pts[i][0] - pts[i - 1][0]) + Math.abs(pts[i][1] - pts[i - 1][1]) !== 1) return { ok: false, reason: 'Track runs tile to tile along x or y', path: pts };
+    if (Math.abs(pts[i][0] - pts[i - 1][0]) + Math.abs(pts[i][1] - pts[i - 1][1]) !== 1) return { ok: false, reason: 'Ray kareden kareye yalnız x ya da y yönünde ilerler', path: pts };
   }
   const masks = new Map<string, number>();
   const join = (i: number, j: number) => {
@@ -142,18 +142,18 @@ export function planTrack(path: readonly [number, number][], env: RailPaintEnv):
   let fresh = 0, crossings = 0;
   for (const [x, y] of pts) {
     const t = env.tile(x, y);
-    if (t === undefined) return { ok: false, reason: 'That land is not loaded yet', path: pts };
+    if (t === undefined) return { ok: false, reason: 'Bu arazi henüz yüklenmedi', path: pts };
     const add = masks.get(`${x},${y}`) ?? 0;
     const have = env.aux(x, y);
     const why = env.land(x, y);
     if (isRailAux(have)) {
       if (why) return { ok: false, reason: why, path: pts };
       const m = railMask(have) | add;
-      if (m !== railMask(have) && isRoad(t)) return { ok: false, reason: `A level crossing (at ${x}, ${y}) takes straight track only`, path: pts };
+      if (m !== railMask(have) && isRoad(t)) return { ok: false, reason: `Hemzemin geçitte (${x}, ${y}) yalnız düz ray olur`, path: pts };
       if (m !== railMask(have)) tiles.push(x, y, railAux(m));
       continue;
     }
-    if (!isBuildable(t)) return { ok: false, reason: `Track cannot cross water (at ${x}, ${y}); bridges come later`, path: pts };
+    if (!isBuildable(t)) return { ok: false, reason: `Ray suyun üzerinden geçemez (${x}, ${y}); köprüler daha sonra gelecek`, path: pts };
     if (isRoad(t)) {
       const bad = crossingProblem(env, x, y, add);
       if (bad) return { ok: false, reason: bad, path: pts };
@@ -163,7 +163,7 @@ export function planTrack(path: readonly [number, number][], env: RailPaintEnv):
       continue;
     }
     const z = zoneOf(t);
-    if (have || (z !== Zone.None && (!isGrowableId(kindIdOf(z, env.sub(x, y))) || levelOf(t) > 0 || underConstruction(t)))) return { ok: false, reason: `Track needs clear land (something stands at ${x}, ${y})`, path: pts };
+    if (have || (z !== Zone.None && (!isGrowableId(kindIdOf(z, env.sub(x, y))) || levelOf(t) > 0 || underConstruction(t)))) return { ok: false, reason: `Ray için boş arazi gerekir (${x}, ${y} konumunda bir yapı var)`, path: pts };
     if (why) return { ok: false, reason: why, path: pts };
     tiles.push(x, y, railAux(add));
     fresh++;

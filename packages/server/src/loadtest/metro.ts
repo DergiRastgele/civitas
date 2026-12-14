@@ -120,7 +120,7 @@ if (!OFF) {
   }
   // refusals with a fix: a line calling at A's station, a single station
   const shared = previewOf({ number: 3, stops: [{ x: A[1][0], y: A[1][1] }, { x: B[0][0], y: B[0][1] }], loop: false, vehicles: 1 });
-  ok(!shared.ok && /already calls/.test(shared.problem?.message ?? '') && !!shared.problem?.suggest, `a station another line calls at is refused with a tile to suggest: ${shared.problem?.message} / ${shared.problem?.fix}`);
+  ok(!shared.ok && /already calls|zaten duruyor/.test(shared.problem?.message ?? '') && !!shared.problem?.suggest, `a station another line calls at is refused with a tile to suggest: ${shared.problem?.message} / ${shared.problem?.fix}`);
   const one = previewOf({ number: 3, stops: [{ x: A[0][0], y: A[0][1] }], loop: false, vehicles: 1 });
   ok(!one.ok, 'a one-station line is refused');
   const tunnelTiles = countTunnels();

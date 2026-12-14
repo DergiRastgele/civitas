@@ -159,27 +159,27 @@ export class Metro extends Timetabled {
    * through; for a station another line already calls at, a free tile nearby for a second entrance.
    */
   private withFix(p: LineProblem, line: TransitLine): LineProblem {
-    const label = (i: number) => { const [x, y] = this.doorOf(line.stops[i].x, line.stops[i].y); return `${this.w.stopLabel(x, y)} (stop ${i + 1})`; };
+    const label = (i: number) => { const [x, y] = this.doorOf(line.stops[i].x, line.stops[i].y); return `${this.w.stopLabel(x, y)} (${i + 1}. durak)`; };
     const out: LineProblem = { ...p };
     if (p.from !== undefined && p.to !== undefined) {
       const closing = line.loop && p.to === 0 && p.from === line.stops.length - 1 && line.stops.length > 1;
       out.message = closing
-        ? `No tunnel can be bored from ${label(p.from)} back round into ${label(p.to)}`
-        : `No tunnel can be bored from ${label(p.from)} to ${label(p.to)}`;
+        ? `${label(p.from)} durağından ${label(p.to)} durağına dönüş tüneli açılamıyor`
+        : `${label(p.from)} ile ${label(p.to)} arasında tünel açılamıyor`;
       for (const which of [p.to, p.from]) {
         const s = this.suggestMove(line, which, which === p.to ? p.from : p.to);
         if (!s) continue;
         out.suggest = s;
-        out.fix = `${p.fix ?? 'Move a station'}; an entrance at (${s[0]}, ${s[1]}) in place of ${label(which)} would let the tunnel through`;
+        out.fix = `${p.fix ?? 'Bir istasyonu taşıyın'}; ${label(which)} yerine (${s[0]}, ${s[1]}) konumunda bir giriş tünelin geçmesini sağlar`;
         break;
       }
-    } else if (p.stop !== undefined && /already calls/.test(p.message)) {
+    } else if (p.stop !== undefined && /already calls|zaten duruyor/.test(p.message)) {
       const [dx, dy] = this.doorOf(line.stops[p.stop].x, line.stops[p.stop].y);
-      out.message = `Another line already calls at ${label(p.stop)}`;
+      out.message = `${label(p.stop)} istasyonunda başka bir hat zaten duruyor`;
       const s = this.freeTiles(line.owner, dx, dy, TRANSIT.transferWalk)[0];
-      if (s) { out.suggest = [s[0], s[1]]; out.fix = `${p.fix}: an entrance at (${s[0]}, ${s[1]}) is within the walk`; }
+      if (s) { out.suggest = [s[0], s[1]]; out.fix = `${p.fix}: (${s[0]}, ${s[1]}) konumundaki bir giriş yürüme mesafesinde`; }
     } else if (p.stop !== undefined && /broken|no platform/.test(p.message)) {
-      out.fix ??= 'Bulldoze the entrance and build it again: its platform is laid with it';
+      out.fix ??= 'Girişi yıkıp yeniden yapın: peronu onunla birlikte döşenir';
     }
     return out;
   }

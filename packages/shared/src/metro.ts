@@ -340,7 +340,7 @@ export function planBore(def: Pick<RailLineDef, 'stations' | 'loop'>, env: Metro
     const s = stops[i];
     for (let a = s.a0; a <= s.a1; a++) {
       const [x, y] = stopTile(s, a);
-      if (inUse(x, y)) return refuse(`Another line already calls at the station at (${s.doorX}, ${s.doorY})`, { fix: 'Lines share no platform: build another entrance within a short walk and change there', stop: i, tiles: [s.doorX, s.doorY] });
+      if (inUse(x, y)) return refuse(`(${s.doorX}, ${s.doorY}) konumundaki istasyonda başka bir hat zaten duruyor`, { fix: 'Hatlar peron paylaşmaz: kısa yürüme mesafesinde başka bir giriş yapın, aktarma orada olsun', stop: i, tiles: [s.doorX, s.doorY] });
     }
   }
   let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
