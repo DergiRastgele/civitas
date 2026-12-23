@@ -17,6 +17,7 @@ import { DIRTY_CAUSES, DIRTY_SHAPE, DIRTY_BUILD, DIRTY_UNDER } from './world';
 import { ParcelsView } from './render/parcels';
 import { EduHeat } from './render/eduHeat';
 import { CitizensView } from './render/citizens';
+import { AvatarsView } from './mahalleAvatars';
 import { ParkedCars } from './render/parkedCars';
 import { TrafficLights } from './render/signals';
 import { ParksView } from './render/parks';
@@ -128,6 +129,8 @@ const LEGACY_CHUNKS = new URLSearchParams(location.search).get('chunkwork') === 
 chunkWork.legacy = world.legacyDirty = LEGACY_CHUNKS;
 const parcelsView = new ParcelsView();
 const citizens = new CitizensView();
+// dergirastgele Mahalle V2: the members' own figures (mahalleAvatars.ts); idle unless the server sends 'av'
+const avatars = new AvatarsView((x, z) => citizens.roadY(x, z, 0, 0));
 const lights = new TrafficLights();
 const routeView = new RouteView();
 scene.add(buildings.mesh, parcelsView.group, citizens.group, lights.group, routeView.group);
@@ -383,6 +386,9 @@ net.on('players', (m) => {
   world.parcelsDirty = true; refreshPanel(); mapMode.parcelsChanged();
 });
 net.on('citizens', (m) => citizens.update(m.c, performance.now()));
+let myLook: unknown = null; // the look the site sent, sent again whenever the server meets us anew (a reconnect, a restart)
+net.on('av' as never, ((m: Parameters<AvatarsView['update']>[0]) => { if (!avatars.group.parent) scene.add(avatars.group); avatars.update(m); if (m.all && myLook) net.send({ t: 'look', look: myLook } as never); }) as never);
+net.on('avGone' as never, ((m: { id: string }) => avatars.gone(m.id)) as never);
 net.on('venues', (m) => buildings.anims.setGuests(m.v)); // who is at each leisure place: the moving parts follow the crowd
 // bus lines (client/src/lines.ts): the lines chip and panel, ribbons while it is open, and each bus's livery
 const lines = new LinesPanel(net, world, (kind, msg) => ui.toast(kind, msg), liveTick);
@@ -779,6 +785,11 @@ const input = new Input(canvas, rig, {
     if (tile) ctxMenu.open({ k: 'tile', x: tile[0], y: tile[1] }, cx, cy);
   },
   onSelect: (x, y, px, py) => {
+    if (avatars.me) { // Mahalle: a tap walks there; only a building also opens its card
+      net.send({ t: 'walk', x, y } as never);
+      const [dx, dy] = world.doorOf(x, y), t = world.getTile(dx, dy);
+      if (t === undefined || zoneOf(t) === 0 || isRoad(t)) return;
+    }
     if (lines.mapClick(x, y)) return; // editing a bus line: clicked stops join it
     if (adPanel.mapClick(x, y)) return; // picking frames for a campaign: a click rents the building's free one
     const id = citizens.pick(px, py, rig.camera, canvas.clientWidth, canvas.clientHeight);
@@ -1492,6 +1503,7 @@ function frame(now: number) {
   gravesView.frame(liveTick(), now);
   perf.lap('world');
   citizens.frame(now, dt);
+  if (avatars.me) avatars.frame(now, dt, rig.camera, canvas.clientWidth, canvas.clientHeight, rig.target);
   lines.stopMarks.setShown(fpv.mode !== 'full');
   lines.frame();
   if (routeView.active) routeView.frame(citizens.positionOf(selectedCitizen), now);
@@ -1588,6 +1600,12 @@ attachEmbed({
   closeBuilding: () => closeBuilding(), closeParcel: () => closeParcel(),
   focus: (x, y) => { following = false; rig.target.set(x + 0.5, 0, y + 0.5); rig.dist = Math.min(rig.dist, 30); },
   me: () => world.myPlayer?.id,
+  avatars: {
+    follow: (on) => { avatars.follow = on; },
+    walkTo: (id) => { const at = avatars.where(id); if (at) { net.send({ t: 'walk', x: Math.round(at[0]), y: Math.round(at[1]) } as never); } },
+    look: (l) => { myLook = l; net.send({ t: 'look', look: l } as never); },
+    onPeople: (fn) => { avatars.onPeople = fn; },
+  },
   panels: {
     lines: { el: () => document.getElementById('linesPanel'), open: (on) => lines.toggle(on) },
     traffic: { el: () => document.getElementById('trafficPanel'), open: (on) => trafficPanel.toggle(on) },

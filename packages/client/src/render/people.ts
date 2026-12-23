@@ -24,7 +24,7 @@ const P = { skin: 0, hair: 1, top: 2, sleeve: 3, inner: 4, accent: 5, legs: 6, t
 /** limbs (aBody.y): the joint chain a vertex rides on */
 const L = { none: 0, lUpper: 1, lFore: 2, rUpper: 3, rFore: 4, lThigh: 5, lShin: 6, rThigh: 7, rShin: 8, head: 9 } as const;
 /** feature bits in the instance flags; geometry gated by one is collapsed unless the person has it */
-const G = {
+export const G = {
   hairCap: 0, hairLong: 1, hairBun: 2, hairTail: 3, hairAfro: 4, hairQuiff: 5,
   skirt: 6, coat: 7, sideBag: 8, backpack: 9, briefcase: 10, cap: 11, hardHat: 12, phone: 13,
   shirtFront: 14, tie: 15, stick: 16, bands: 17, lanyard: 21,

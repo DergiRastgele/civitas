@@ -42,6 +42,8 @@ interface Host {
   closeParcel(): void;
   focus(x: number, y: number): void;
   me(): string | undefined;
+  /** Mahalle V2: the members walking about (mahalleAvatars.ts) */
+  avatars: { follow(on: boolean): void; walkTo(id: string): void; look(l: unknown): void; onPeople(fn: (list: { id: string; name: string }[]) => void): void };
   /** the game's own panels the site opens on request (lines, traffic, policies, ads): their element and how to open/close them */
   panels: Record<string, { el(): HTMLElement | null; open(on: boolean): void }>;
 }
@@ -72,6 +74,9 @@ export function attachEmbed(h: Host) {
       case 'focus': return h.focus(Number(m.x), Number(m.y));
       case 'rate': if (Number(m.rate) > 0) rate = Number(m.rate); return;
       case 'panel': return panel(h, String(m.name), m.on !== false);
+      case 'follow': return h.avatars.follow(m.on !== false);
+      case 'walkTo': return h.avatars.walkTo(String(m.id));
+      case 'look': return h.avatars.look(m.look);
     }
   });
   window.parent.postMessage({ type: 'mahalle:ready' }, '*');
@@ -96,6 +101,7 @@ export function attachEmbed(h: Host) {
   tap('showBuilding', (info: { kind: number; x: number; y: number }) => post({ building: { ...JSON.parse(JSON.stringify(info)), kindName: KIND_NAMES[info.kind] ?? '', ownName: h.ui.nameOf(info.x, info.y) } }));
   tap('hideBuilding', () => post({ building: null }));
   tap('setLocks', (tech: readonly string[]) => post({ tech: [...tech] }));
+  h.avatars.onPeople((list) => post({ people: list, me: h.me() }));
 }
 
 /** opens one of the game's own panels (shown in embed mode only while asked for, in the site's colours), closing the others */

@@ -17,7 +17,7 @@ const SECRET = env('SITE_AUTH_SECRET')?.trim() ?? '';
 /** select, buy and bulldoze, plus the leisure kinds (parks, squares, play areas) */
 const NOT_HERE = new Set(['churchyard', 'cemetery', 'gardencemetery', 'crematorium']);
 export const SOCIAL_TOOLS = new Set<string>(['bulldoze', ...MANIFEST.filter((k) => k.tool && !k.draft && !k.landmark && k.family === 'leisure' && !NOT_HERE.has(k.tool.id)).map((k) => k.tool!.id)]);
-const ALLOWED = new Set(['sub', 'unsub', 'buy', 'build', 'parcel', 'inspect', 'map']);
+const ALLOWED = new Set(['sub', 'unsub', 'buy', 'build', 'parcel', 'inspect', 'map', 'walk', 'look']);
 
 /** may this message run on a social server? (the client still sends panel/goal requests: those are dropped quietly) */
 export function socialAllowed(m: { t: string; tool?: unknown; under?: unknown }): boolean {
@@ -82,4 +82,75 @@ export function buyRefusal(x: number, y: number, ww: number, hh: number): string
     if (isStreet(xx, yy)) return 'Sokaklar herkesin; arsayı bir bloğun içinden seç.';
   }
   return null;
+}
+
+// ── #1205–#1208 members walking about: where each one is, the way they walk, how they look ───────────────────────
+
+/** what the site's character becomes in the scene: colours as 24-bit numbers, hair/clothes as feature names */
+export interface AvLook { skin: number; hair: number; top: number; legs: number; shoes: number; style: string[] }
+export interface Av { id: string; name: string; look: AvLook | null; path: [number, number][]; t0: number }
+export const WALK_TILES_PER_S = 2.4;
+const STYLES = new Set(['hairLong', 'hairBun', 'hairCap', 'hairQuiff', 'hairAfro', 'hairTail', 'skirt', 'shorts', 'shortSleeves', 'coat', 'cap', 'backpack']);
+
+/** the member's look as the page sent it, or null when it does not hold together */
+export function cleanLook(v: unknown): AvLook | null {
+  const o = v as Record<string, unknown> | null;
+  if (!o || typeof o !== 'object') return null;
+  const col = (k: string) => { const n = Number(o[k]); return Number.isInteger(n) && n >= 0 && n <= 0xffffff ? n : null; };
+  const [skin, hair, top, legs, shoes] = ['skin', 'hair', 'top', 'legs', 'shoes'].map(col);
+  if (skin === null || hair === null || top === null || legs === null || shoes === null) return null;
+  const style = Array.isArray(o.style) ? o.style.filter((s): s is string => typeof s === 'string' && STYLES.has(s)).slice(0, 6) : [];
+  return { skin, hair, top, legs, shoes, style };
+}
+
+/** where an avatar stands at `now` (tile centres along its path, walking at WALK_TILES_PER_S) */
+export function posOf(a: Av, now: number): [number, number] {
+  let left = Math.max(0, (now - a.t0) / 1000) * WALK_TILES_PER_S;
+  for (let i = 1; i < a.path.length; i++) {
+    const [x0, y0] = a.path[i - 1], [x1, y1] = a.path[i], d = Math.hypot(x1 - x0, y1 - y0);
+    if (left <= d) { const f = d ? left / d : 1; return [x0 + (x1 - x0) * f, y0 + (y1 - y0) * f]; }
+    left -= d;
+  }
+  return a.path[a.path.length - 1];
+}
+
+/** the street ring round the square, where a member steps in */
+export function spawnTile(): [number, number] {
+  const b = HOOD.block + 1, lo = HOOD.x0 + 2 * b, hi = lo + b; // the square's block (2,2) is lo+1..hi-1
+  const side = Math.floor(Math.random() * 4), t = lo + Math.floor(Math.random() * (b + 1));
+  return side === 0 ? [t, lo] : side === 1 ? [t, hi] : side === 2 ? [lo, t] : [hi, t];
+}
+
+/**
+ * The shortest way on foot from `from` to the walkable tile nearest `to` (4-neighbour BFS inside the neighbourhood;
+ * `walkable` says which tiles a person can cross: streets, the square, open ground). ponytail: BFS over the 36×36 hood,
+ * fine while the neighbourhood is this size; A* with a heap if it grows past a few thousand tiles.
+ */
+export function walkPath(from: [number, number], to: [number, number], walkable: (x: number, y: number) => boolean): [number, number][] | null {
+  const ok = (x: number, y: number) => inHood(x, y) && walkable(x, y);
+  const key = (x: number, y: number) => `${x},${y}`;
+  const bfs = (sx: number, sy: number, stop: (x: number, y: number) => boolean, through: (x: number, y: number) => boolean) => {
+    const prev = new Map<string, string | null>([[key(sx, sy), null]]);
+    const q: [number, number][] = [[sx, sy]];
+    for (let i = 0; i < q.length; i++) {
+      const [x, y] = q[i];
+      if (stop(x, y)) return { end: [x, y] as [number, number], prev };
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy, k = key(nx, ny);
+        if (!prev.has(k) && inHood(nx, ny) && through(nx, ny)) { prev.set(k, key(x, y)); q.push([nx, ny]); }
+      }
+    }
+    return null;
+  };
+  // where to: the clicked tile, or the walkable one nearest it (a click on a house walks to its door)
+  const goal = ok(to[0], to[1]) ? to : bfs(to[0], to[1], ok, () => true)?.end;
+  if (!goal) return null;
+  const sx = Math.round(from[0]), sy = Math.round(from[1]);
+  const r = bfs(sx, sy, (x, y) => x === goal[0] && y === goal[1], ok);
+  if (!r) return null;
+  const out: [number, number][] = [];
+  for (let k: string | null | undefined = key(r.end[0], r.end[1]); k; k = r.prev.get(k)) { const [x, y] = k.split(',').map(Number); out.push([x, y]); }
+  out.reverse();
+  out[0] = [from[0], from[1]]; // start where they stand, not at the tile centre
+  return out;
 }
