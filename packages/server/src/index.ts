@@ -11,6 +11,7 @@ import { createGame, tuneEconomy } from './game';
 import { WsSource } from './transport-ws';
 import { loadWorld, saveWorld } from './store';
 import { seedCommons, seedFrontier } from './seed';
+import { SOCIAL, seedMahalle } from './mahalle';
 import { seedCity } from './loadtest/cities';
 import { TestCities, testCitiesAvailable, worldLauncherAvailable, watchIdle, stopsChildrenOn, writeDemoMeta } from './testcities';
 import { fillCity } from './fill';
@@ -102,6 +103,7 @@ if (world) {
   const seed = Number(process.env.SEED ?? (CITY ? 1 : Math.floor(Math.random() * 2 ** 31)));
   world = new World(seed);
   if (CITY) { seedCity(world, { districts: CITY, built: 3 }); needsFill = true; }
+  else if (SOCIAL) seedMahalle(world); // dergirastgele Mahalle V2 (#1204): a ready neighbourhood, no city to build
   else if (process.env.START === 'frontier') seedFrontier(world); // from zero (docs/first-five.md section 0): one road in, a gate, a charter
   else seedCommons(world, seedBuilt);
   console.log(`created new world with seed ${seed}`);

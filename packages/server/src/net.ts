@@ -35,6 +35,7 @@ import type { Adverts } from './sim/adverts';
 import type { News } from './sim/news';
 import type { Utilities } from './sim/utilities';
 import { Overlays } from './overlays';
+import { SOCIAL, socialAllowed, walletUnits, charge, buyRefusal } from './mahalle';
 import { ISSUE_TUNING, OVERLAY_COUNT, Issue } from '@msimcity/shared';
 
 interface Client {
@@ -49,6 +50,8 @@ interface Client {
   hist?: boolean;
   /** issue bubbles (flushIssues): the last problems list sent; the overlay channel asked for, a hash of what each chunk last got, chunks still to look at */
   probSig?: string; ovl?: number; ovlSent?: Map<string, number>; ovlQueue?: string[];
+  /** dergirastgele: the signed-in site account (site:<member id>), and the queue that runs RG-paid commands one at a time (mahalle.ts) */
+  sub?: string; paidQueue?: Promise<void>;
 }
 
 /** A road drag kept for undo (Net.undoRoad): the land tiles it laid with what they were, its bridges, what it cost. */
@@ -227,7 +230,7 @@ export class Net {
 
   // ---- inbound ---------------------------------------------------------------
 
-  private handle(c: Client, m: ClientMsg) {
+  private handle(c: Client, m: ClientMsg, paid = false) {
     if (m.t === 'hello') return this.cfg.auth ? void this.signedHello(c, this.cfg.auth, m.name, m.token) : this.hello(c, m.name);
     if (m.t === 'ping') return this.send(c, { t: 'pong', n: m.n });
     if (!c.player) return;
@@ -235,6 +238,10 @@ export class Net {
     // administration (sim/finance.ts): building, buying, zoning, roads, research and lines stop; bulldozing, parcel
     // settings and the recovery plan still work
     if (c.player.admin) { const no = adminRefusal(m); if (no) return this.toast(c, no); }
+    if (SOCIAL) {
+      if (!socialAllowed(m)) return;
+      if (!paid && (m.t === 'buy' || m.t === 'build')) return this.paidByRg(c, m);
+    }
     switch (m.t) {
       case 'sub': return this.subscribe(c, m.chunks);
       case 'unsub': for (const [cx, cy] of m.chunks) { c.subs.delete(chunkKey(cx, cy)); c.ovlSent?.delete(chunkKey(cx, cy)); } return;
@@ -250,7 +257,7 @@ export class Net {
       case 'trafficPanel': return this.send(c, { t: 'trafficPanel', info: this.sim.control.panel(c.player.id, (o) => this.mayEdit(c.player!, o)) });
       case 'jamWhy': { const cx = Math.floor(Number(m.cx)), cy = Math.floor(Number(m.cy)); if (!Number.isFinite(cx) || !Number.isFinite(cy)) return; return this.send(c, { t: 'jamWhy', cx, cy, u: this.sim.control.jamWhy(cx, cy, (mv) => (mv as { leg?: { arrive?: string } | null }).leg?.arrive === 'parkLot') }); }
       case 'renameStreet': return this.renameStreet(c, m.x, m.y, m.ns === true, m.name);
-      case 'parcel': return this.editParcel(c, m.id, m.taxRate, m.name, m.color);
+      case 'parcel': return this.editParcel(c, m.id, SOCIAL ? undefined : m.taxRate, m.name, m.color);
       case 'parcelOp': return this.parcelOp(c, m);
       case 'map': for (const json of this.map.answer(m.s, m.l)) if (c.conn.open) c.conn.send(json); return;
       case 'inspect': return this.inspect(c, m.x, m.y, m.full === true);
@@ -282,6 +289,28 @@ export class Net {
       case 'adCampaign': case 'adRent': case 'adEnd': return this.advert(c, m);
       case 'utilLink': case 'utilNode': return this.utility(c, m);
     }
+  }
+
+  /**
+   * Mahalle V2 (#1203): a purchase is paid from the member's site RG wallet. The mayor's money is set to the wallet just
+   * before the command runs, the command spends from it as usual, and the difference is charged to the wallet.
+   */
+  private paidByRg(c: Client, m: ClientMsg) {
+    const run = async () => {
+      const sub = c.sub, p = c.player;
+      if (!sub || !p) return this.toast(c, 'Mahalle hesabın bulunamadı, sayfayı yenile.');
+      const units = await walletUnits(sub);
+      if (!c.conn.open || c.player !== p) return;
+      if (units === null) return this.toast(c, 'RG cüzdanına şu an ulaşılamadı, biraz sonra yeniden dene.');
+      p.money = units;
+      this.handle(c, m, true);
+      const spent = units - p.money;
+      if (spent !== 0 && !(await charge(sub, spent, `${p.id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`))) {
+        console.warn(`mahalle: RG charge of ${spent} for ${p.id} failed`);
+      }
+      this.w.playersDirty = true;
+    };
+    c.paidQueue = (c.paidQueue ?? Promise.resolve()).then(run, run);
   }
 
   /** The charts panel opened or closed: on opening, the whole history (docs/charts.md); then each hour's sample until it closes. */
@@ -357,6 +386,7 @@ export class Net {
     const who = await auth.verify(token);
     if (!c.conn.open) return; // gone while the token was checked
     if (!who) return this.send(c, { t: 'auth', need: 'signIn', msg: 'Your sign-in has expired. Please sign in again.' });
+    c.sub = who.sub;
     const acc = auth.accountOf(who.sub);
     if (acc) return this.enter(c, acc.player, acc.name);
     if (!String(rawName ?? '').trim()) return this.send(c, { t: 'auth', need: 'name' });
@@ -605,6 +635,7 @@ export class Net {
     const p = c.player!;
     x = Math.floor(x); y = Math.floor(y); w = Math.floor(w); h = Math.floor(h);
     if (!(w >= 1 && h >= 1 && w <= MAX_PARCEL_EDGE && h <= MAX_PARCEL_EDGE)) return this.toast(c, `Parcels are 1–${MAX_PARCEL_EDGE} tiles per side`);
+    if (SOCIAL) { const no = buyRefusal(x, y, w, h); if (no) return this.toast(c, no); }
     const cost = w * h * LAND_PRICE_PER_TILE;
     if (this.w.spendable(p) < cost) return this.toast(c, this.w.shortOf(p, cost, 'for that land'));
     let land = 0;
@@ -729,6 +760,7 @@ export class Net {
         apply = () => {
           this.w.setTile(x, y, packTile(terrainOf(t), false, 0, 0));
           const site = this.w.createSite(x, y, k, 1, workOf(k, 1), familyOf(k) === Zone.Yard ? 2 : 1); // a yard is urgent: it brings its own builders; work per kind (size tiers: a police box is quicker than a station)
+          if (site && SOCIAL && !starter) this.w.completeSite(site); // Mahalle V2: no builders, a park opens at once
           if (site && starter) {
             this.w.completeSite(site);
             const { hired: n, camp: fromCamp } = this.sim.start.starterYard(x, y);

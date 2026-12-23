@@ -17,6 +17,7 @@ import type { ConnSource } from './transport';
 import { TickWindow } from './tickstats';
 import type { PhaseStats } from './perf/phases';
 import { historyOf } from './history';
+import { SOCIAL } from './mahalle';
 
 export type { GameConfig };
 
@@ -137,16 +138,18 @@ export function createGame(world: World, source: ConnSource, cfg: GameConfig, st
   const perf = sim.perf;
   net.perf = perf;
   const systems = () => { airports.tick(); harbours.tick(); finance.tick(); issues.tick(); fires.tick(); adverts.tick(); perf.lap('systems'); };
+  // Mahalle V2 (#1202, mahalle.ts): no city simulation; the world only changes through members' commands
+  const advance = () => { if (SOCIAL) return; sim.tick(); systems(); };
   const game: Game = {
     world, sim, airports, rail, metro, ferry, harbours, finance, issues, fires, adverts, news, utilities, net, tickWin, perf, steps,
     step() {
       const t0 = performance.now();
-      sim.tick(); systems(); net.flush(); perf.lap('flush'); sampleHistory(); perf.lap('history');
+      advance(); net.flush(); perf.lap('flush'); sampleHistory(); perf.lap('history');
       perf.endTick(performance.now() - t0, world.tick);
     },
     loop() {
       const t0 = performance.now();
-      for (let i = 0; i < game.steps; i++) { sim.tick(); systems(); }
+      for (let i = 0; i < game.steps; i++) advance();
       net.flush();
       perf.lap('flush');
       sampleHistory();
