@@ -387,8 +387,10 @@ net.on('players', (m) => {
 });
 net.on('citizens', (m) => citizens.update(m.c, performance.now()));
 let myLook: unknown = null; // the look the site sent, sent again whenever the server meets us anew (a reconnect, a restart)
-net.on('av' as never, ((m: Parameters<AvatarsView['update']>[0]) => { if (!avatars.group.parent) scene.add(avatars.group); avatars.update(m); if (m.all && myLook) net.send({ t: 'look', look: myLook } as never); }) as never);
+net.on('av' as never, ((m: Parameters<AvatarsView['update']>[0]) => { if (!avatars.group.parent) scene.add(avatars.group); if (m.all && !avatars.me) rig.dist = Math.min(rig.dist, 16); avatars.update(m); if (m.all && myLook) net.send({ t: 'look', look: myLook } as never); }) as never);
 net.on('avGone' as never, ((m: { id: string }) => avatars.gone(m.id)) as never);
+let onSay: (m: { id: string; name: string; text: string; mid: string }) => void = () => {};
+net.on('say' as never, ((m: { id: string; name: string; text: string; mid: string }) => { avatars.say(m.id, m.text); onSay(m); }) as never);
 net.on('venues', (m) => buildings.anims.setGuests(m.v)); // who is at each leisure place: the moving parts follow the crowd
 // bus lines (client/src/lines.ts): the lines chip and panel, ribbons while it is open, and each bus's livery
 const lines = new LinesPanel(net, world, (kind, msg) => ui.toast(kind, msg), liveTick);
@@ -1503,7 +1505,7 @@ function frame(now: number) {
   gravesView.frame(liveTick(), now);
   perf.lap('world');
   citizens.frame(now, dt);
-  if (avatars.me) avatars.frame(now, dt, rig.camera, canvas.clientWidth, canvas.clientHeight, rig.target);
+  if (avatars.me) avatars.frame(now, dt, rig.camera, canvas.clientWidth, canvas.clientHeight, rig.target, world.parcels.values());
   lines.stopMarks.setShown(fpv.mode !== 'full');
   lines.frame();
   if (routeView.active) routeView.frame(citizens.positionOf(selectedCitizen), now);
@@ -1605,6 +1607,10 @@ attachEmbed({
     walkTo: (id) => { const at = avatars.where(id); if (at) { net.send({ t: 'walk', x: Math.round(at[0]), y: Math.round(at[1]) } as never); } },
     look: (l) => { myLook = l; net.send({ t: 'look', look: l } as never); },
     onPeople: (fn) => { avatars.onPeople = fn; },
+    onVenue: (fn) => { avatars.onVenue = fn; },
+    walkTile: (x, y) => net.send({ t: 'walk', x, y } as never),
+    say: (text) => net.send({ t: 'say', text } as never),
+    onSay: (fn) => { onSay = fn; },
   },
   panels: {
     lines: { el: () => document.getElementById('linesPanel'), open: (on) => lines.toggle(on) },

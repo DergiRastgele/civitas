@@ -144,7 +144,11 @@ function loadAccounts(file: string): AccountsFile {
  * {sub, amount, refId} with `x-site-key`, applied once per refId (credits.json beside the accounts), refused when the member
  * has not joined yet so the site can give the points back.
  */
-export interface SiteAuthOptions { secret: string; file: string; creditsFile: string; credit(player: string, amount: number): number | undefined }
+export interface SiteAuthOptions {
+  secret: string; file: string; creditsFile: string; credit(player: string, amount: number): number | undefined;
+  /** Mahalle V2: the site's other calls under /api/site/ (same key): `player` is the member's mayor id, or undefined when they never joined */
+  route?(path: string, body: Record<string, unknown>, player: string | undefined): { code: number; body: unknown };
+}
 
 export function siteAuth(o: SiteAuthOptions): { hook: AuthHook; handle(req: IncomingMessage, res: ServerResponse): boolean } {
   const key = Buffer.from(o.secret);
@@ -175,7 +179,22 @@ export function siteAuth(o: SiteAuthOptions): { hook: AuthHook; handle(req: Inco
   };
   const reply = (res: ServerResponse, code: number, body: unknown) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
   const handle = (req: IncomingMessage, res: ServerResponse) => {
-    if (req.url?.split('?')[0] !== '/api/site/credit') return false;
+    const path = req.url?.split('?')[0] ?? '';
+    if (path !== '/api/site/credit' && path.startsWith('/api/site/') && o.route) {
+      const given = String(req.headers['x-site-key'] ?? '');
+      if (!given || !same(given, o.secret)) { reply(res, 403, { error: 'forbidden' }); return true; }
+      let raw = '';
+      req.on('data', (d: Buffer) => { raw += d; if (raw.length > 4096) req.destroy(); });
+      req.on('end', () => {
+        let j: Record<string, unknown> = {};
+        try { j = raw ? JSON.parse(raw) : {}; } catch { return reply(res, 400, { error: 'bad request' }); }
+        const sub = String(j.sub ?? '');
+        const r = o.route!(path, j, sub.startsWith('site:') ? accounts.accountOf(sub)?.player : undefined);
+        reply(res, r.code, r.body);
+      });
+      return true;
+    }
+    if (path !== '/api/site/credit') return false;
     const given = String(req.headers['x-site-key'] ?? '');
     if (req.method !== 'POST' || !given || !same(given, o.secret)) { reply(res, 403, { error: 'forbidden' }); return true; }
     let raw = '';

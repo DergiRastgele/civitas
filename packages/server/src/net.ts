@@ -35,7 +35,7 @@ import type { Adverts } from './sim/adverts';
 import type { News } from './sim/news';
 import type { Utilities } from './sim/utilities';
 import { Overlays } from './overlays';
-import { SOCIAL, socialAllowed, walletUnits, charge, buyRefusal, cleanLook, posOf, spawnTile, walkPath, type Av } from './mahalle';
+import { SOCIAL, socialAllowed, walletUnits, charge, buyRefusal, cleanLook, posOf, spawnTile, walkPath, hiddenFor, checkSay, SAY_MAX, SAY_REFUSAL, HEAR, type Av } from './mahalle';
 import { ISSUE_TUNING, OVERLAY_COUNT, Issue } from '@msimcity/shared';
 
 interface Client {
@@ -54,6 +54,8 @@ interface Client {
   sub?: string; paidQueue?: Promise<void>;
   /** Mahalle: when this socket last walked or changed its look (a 150 ms throttle) */
   avAt?: Record<string, number>;
+  /** Mahalle: members this socket must not see or hear (site blocks, both ways), as subs */
+  hide?: Set<string>;
 }
 
 /** A road drag kept for undo (Net.undoRoad): the land tiles it laid with what they were, its bridges, what it cost. */
@@ -243,7 +245,13 @@ export class Net {
     if (SOCIAL) {
       if (!socialAllowed(m)) return;
       const sm = m as unknown as { t: string; x?: unknown; y?: unknown; look?: unknown };
-      if (sm.t === 'walk' || sm.t === 'look') { const now = Date.now(), at = (c.avAt ??= {}); if (now - (at[sm.t] ?? 0) < 150) return; at[sm.t] = now; }
+      if (sm.t === 'walk' || sm.t === 'look' || sm.t === 'say') { const now = Date.now(), at = (c.avAt ??= {}); if (now - (at[sm.t] ?? 0) < (sm.t === 'say' ? 2000 : 150)) return; at[sm.t] = now; }
+      if (sm.t === 'say') return void this.avSay(c, (sm as { text?: unknown }).text);
+      if (sm.t === 'build' && (sm as { tool?: unknown }).tool === 'bulldoze') { // homes and venues stay up (#1209, #1215)
+        const tiles = (sm as { tiles?: unknown }).tiles;
+        if (Array.isArray(tiles) && tiles.some((t) => Array.isArray(t) && [Zone.Residential, Zone.Commercial].includes(zoneOf(this.w.getTile(Number(t[0]), Number(t[1])) ?? 0) as 1 | 2)))
+          return this.toast(c, 'Evler ve mahalle mekânları yıkılamaz.');
+      }
       if (sm.t === 'walk') return this.avWalk(c, sm.x, sm.y);
       if (sm.t === 'look') return this.avLook(c, sm.look);
       if (!paid && (m.t === 'buy' || m.t === 'build')) return this.paidByRg(c, m);
@@ -438,23 +446,44 @@ export class Net {
     c.goalsSig = undefined; this.goals(c);
     c.rankSig = undefined; this.rankTo(c);
     c.probSig = undefined; this.problemsTo(c);
-    if (SOCIAL) this.avEnter(c);
+    if (SOCIAL) void this.avEnter(c);
   }
 
   // ── Mahalle V2 (#1205–#1208): members walking about the neighbourhood (mahalle.ts) ──
   private avs = new Map<string, Av>();
   private avDTO(a: Av, now = Date.now()) { return { id: a.id, name: a.name, look: a.look, path: a.path, age: now - a.t0 }; }
-  private avCast(m: unknown, except?: Client) { for (const o of this.clients) if (o !== except && o.player && o.conn.open) this.send(o, m as never); }
-  private avEnter(c: Client) {
+  /** to everyone who may see `about` (blocks hide both ways) */
+  private avCast(m: unknown, about: Av, except?: Client) {
+    for (const o of this.clients) if (o !== except && o.player && o.conn.open && !(about.sub && o.hide?.has(about.sub))) this.send(o, m as never);
+  }
+  private async avEnter(c: Client) {
     const p = c.player!;
+    if (c.sub) c.hide = await hiddenFor(c.sub);
+    if (!c.conn.open || c.player !== p) return;
     let a = this.avs.get(p.id);
-    if (!a) { a = { id: p.id, name: p.name, look: null, path: [spawnTile()], t0: Date.now() }; this.avs.set(p.id, a); }
-    this.send(c, { t: 'av', all: true, you: p.id, a: [...this.avs.values()].map((v) => this.avDTO(v)) } as never);
-    this.avCast({ t: 'av', a: [this.avDTO(a)] }, c);
+    if (!a) { a = { id: p.id, name: p.name, look: null, path: [spawnTile()], t0: Date.now(), sub: c.sub }; this.avs.set(p.id, a); }
+    const seen = [...this.avs.values()].filter((v) => !(v.sub && c.hide?.has(v.sub)));
+    this.send(c, { t: 'av', all: true, you: p.id, a: seen.map((v) => this.avDTO(v)) } as never);
+    this.avCast({ t: 'av', a: [this.avDTO(a)] }, a, c);
+  }
+  private async avSay(c: Client, raw: unknown) {
+    const a = this.avs.get(c.player!.id), text = String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, SAY_MAX);
+    if (!a || !text || !c.sub) return;
+    const r = await checkSay(c.sub, text);
+    if ('error' in r) return this.toast(c, SAY_REFUSAL[r.error] ?? SAY_REFUSAL.down);
+    const [x, y] = posOf(a, Date.now());
+    const m = { t: 'say', id: a.id, name: a.name, text, mid: r.id };
+    for (const o of this.clients) {
+      const b = o.player && this.avs.get(o.player.id);
+      if (!b || !o.conn.open || (a.sub && o.hide?.has(a.sub))) continue;
+      const [bx, by] = posOf(b, Date.now());
+      if (Math.hypot(bx - x, by - y) <= HEAR) this.send(o, m as never);
+    }
   }
   private avLeave(id: string) {
     if (this.isOnline(id)) return;
-    if (this.avs.delete(id)) this.avCast({ t: 'avGone', id });
+    const a = this.avs.get(id);
+    if (a && this.avs.delete(id)) this.avCast({ t: 'avGone', id }, a);
   }
   private walkable = (x: number, y: number) => { const t = this.w.getTile(x, y); return isRoad(t) || (zoneOf(t) === Zone.None && !this.w.auxAt(x, y)); };
   private avWalk(c: Client, x: unknown, y: unknown) {
@@ -463,13 +492,13 @@ export class Net {
     const now = Date.now(), path = walkPath(posOf(a, now), [tx, ty], this.walkable);
     if (!path) return;
     a.path = path; a.t0 = now;
-    this.avCast({ t: 'av', a: [this.avDTO(a, now)] });
+    this.avCast({ t: 'av', a: [this.avDTO(a, now)] }, a);
   }
   private avLook(c: Client, look: unknown) {
     const a = this.avs.get(c.player!.id), l = cleanLook(look);
     if (!a || !l) return;
     a.look = l;
-    this.avCast({ t: 'av', a: [this.avDTO(a)] });
+    this.avCast({ t: 'av', a: [this.avDTO(a)] }, a);
   }
 
   /** Spectate: a visitor's player record (made by their hello) goes when their last socket closes, so a public showcase's saves do not

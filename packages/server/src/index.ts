@@ -11,7 +11,7 @@ import { createGame, tuneEconomy } from './game';
 import { WsSource } from './transport-ws';
 import { loadWorld, saveWorld } from './store';
 import { seedCommons, seedFrontier } from './seed';
-import { SOCIAL, seedMahalle } from './mahalle';
+import { SOCIAL, seedMahalle, ensureVenues, placeHome } from './mahalle';
 import { seedCity } from './loadtest/cities';
 import { TestCities, testCitiesAvailable, worldLauncherAvailable, watchIdle, stopsChildrenOn, writeDemoMeta } from './testcities';
 import { fillCity } from './fill';
@@ -108,6 +108,7 @@ if (world) {
   else seedCommons(world, seedBuilt);
   console.log(`created new world with seed ${seed}`);
 }
+if (SOCIAL) ensureVenues(world); // #1215, also for a world saved before the venues existed
 /** Sign-in (docs/accounts.md), for the live world only: demos and test cities are sandboxes and a SPECTATE showcase only looks.
  *  HANKO_API_URL: Hanko (HANKO_AUDIENCE checks the token's `aud`). DEV_AUTH_USERS="user:pass,...": the built-in test sign-in for dev
  *  and UAT (DEV_AUTH_SECRET keeps its tokens across restarts). Not both. ACCOUNTS_FILE moves the bindings; AUTH_CLAIM_EXISTING=1
@@ -125,6 +126,16 @@ const SITE_AUTH_SECRET = process.env.SITE_AUTH_SECRET?.trim() || undefined;
 const SITE_AUTH = SITE_AUTH_SECRET && authOn ? siteAuth({
   secret: SITE_AUTH_SECRET, file: accountsFile, creditsFile: join(dirname(accountsFile), 'credits.json'),
   credit: (player, amount) => { const p = world!.players.get(player); if (!p) return undefined; p.money += amount; world!.playersDirty = true; return p.money; },
+  route: (path, body, player) => {
+    if (path === '/api/site/home') { // #1209: the site took the RG; put the lot and the house up
+      if (!SOCIAL) return { code: 404, body: { error: 'not a social world' } };
+      const p = player ? world!.players.get(player) : undefined;
+      if (!p) return { code: 404, body: { error: 'not joined' } };
+      const r = placeHome(world!, p.id, p.name, Number(body.style));
+      return typeof r === 'string' ? { code: 409, body: { error: r } } : { code: 200, body: r };
+    }
+    return { code: 404, body: { error: 'no such call' } };
+  },
 }) : undefined;
 const AUTH = SITE_AUTH ? SITE_AUTH.hook : HANKO_API_URL && authOn ? hankoAuth({ apiUrl: HANKO_API_URL, audience: process.env.HANKO_AUDIENCE?.trim() || undefined, file: accountsFile, claimExisting })
   : DEV_AUTH?.hook;

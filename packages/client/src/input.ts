@@ -248,8 +248,24 @@ export class Input {
   private mapDrag = false;
   private get onMap() { return !!this.cb.map?.active(); }
 
+  /** dergirastgele Mahalle (#1221): two fingers on a touch screen zoom, like a pinch on a trackpad */
+  private touches = new Map<number, [number, number]>();
+  private pinchGap = 0;
+  private pinch(e: PointerEvent, phase: 'down' | 'move' | 'up'): boolean {
+    if (e.pointerType !== 'touch') return false;
+    if (phase === 'up') { this.touches.delete(e.pointerId); this.pinchGap = 0; return false; }
+    if (phase === 'down' || this.touches.has(e.pointerId)) this.touches.set(e.pointerId, [e.clientX, e.clientY]);
+    if (this.touches.size !== 2) return false;
+    const [a, b] = [...this.touches.values()], gap = Math.hypot(a[0] - b[0], a[1] - b[1]);
+    if (phase === 'down') { this.selectDown = null; this.painting = false; this.pinchGap = gap; return true; } // the second finger: no tap, no paint
+    if (this.pinchGap > 0 && gap > 0) this.pend.zoom += Math.log(this.pinchGap / gap);
+    this.pinchGap = gap;
+    return true;
+  }
+
   private down = (e: PointerEvent) => {
     this.canvas.setPointerCapture(e.pointerId);
+    if (this.pinch(e, 'down')) return;
     if (this.onMap && e.button === 0) { this.mapDrag = true; this.cb.map!.down(e.offsetX, e.offsetY, e.shiftKey); return; }
     if (this.onMap && e.button === 1) return; // the map stays north-up
     if (e.button === 1 || (e.button === 0 && e.altKey)) {
@@ -275,6 +291,7 @@ export class Input {
   };
 
   private move = (e: PointerEvent) => {
+    if (this.pinch(e, 'move')) return;
     if (this.mapDrag) { this.cb.map!.move(e.offsetX, e.offsetY, e.movementX, e.movementY); return; }
     if (this.onMap && !this.panning) { this.cb.map!.hover(e.offsetX, e.offsetY); return; }
     if (this.orbiting) { this.rig.orbitAround(this.pivot, -e.movementX * 0.006, e.movementY * 0.005); return; }
@@ -325,6 +342,7 @@ export class Input {
   };
 
   private up = (e: PointerEvent) => {
+    this.pinch(e, 'up');
     if (this.mapDrag) { this.mapDrag = false; this.cb.map!.up(e.offsetX, e.offsetY); return; }
     const sd = this.selectDown;
     this.selectDown = null;
