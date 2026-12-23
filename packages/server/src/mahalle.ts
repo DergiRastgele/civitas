@@ -28,7 +28,7 @@ export function socialAllowed(m: { t: string; tool?: unknown; under?: unknown })
 
 async function site(path: string, init?: RequestInit): Promise<Response | null> {
   try {
-    return await fetch(SITE + path, { ...init, headers: { 'content-type': 'application/json', 'x-site-key': SECRET }, signal: AbortSignal.timeout(5000) });
+    return await fetch(SITE + path, { ...init, headers: { 'content-type': 'application/json', 'x-site-key': SECRET, customerid: '00000000-0000-0000-0000-000000000000' } /* the site API wants one on every call */, signal: AbortSignal.timeout(5000) });
   } catch { return null; }
 }
 
