@@ -89,12 +89,33 @@ function offlinePwa(outDir: string): Plugin {
 }
 
 /**
+ * dergirastgele: the game's own chunks are named in the page, so a browser fetches them beside entry.ts instead of after it has run
+ * (one round trip less). Only for an address that opens the game: the home page needs none of them.
+ */
+function preloadGame(): Plugin {
+  return {
+    name: 'civitas-preload-game',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler: (_html, ctx) => {
+        if (!ctx.path.endsWith('index.html') || !ctx.bundle) return [];
+        const chunk = Object.values(ctx.bundle).find((c) => c.type === 'chunk' && c.facadeModuleId?.replace(/\\/g, '/').endsWith('/src/main.ts'));
+        if (chunk?.type !== 'chunk') return [];
+        const files = [chunk.fileName, ...chunk.imports];
+        return [{ tag: 'script', injectTo: 'head', children: `if (location.search) for (const f of ${JSON.stringify(files)}) { const l = document.createElement('link'); l.rel = 'modulepreload'; l.href = ${JSON.stringify(process.env.BASE_PATH || '/')} + f; document.head.appendChild(l); }` }];
+      },
+    },
+  };
+}
+
+/**
  * `vite build` is the online client (dist/, served by the game server). `vite build --mode offline` (npm run build:local; 'local' is reserved by Vite's .env.local) is the
  * static local-only build (dist-local/, relative paths, any static host): `__LOCAL_ONLY__` makes it start the game in a worker
  * (docs/local-mode.md). Either way the worker (src/local/worker.ts) is its own ES module chunk, fetched only when local mode starts.
  */
 export default defineConfig(({ mode }) => ({
-  plugins: [buildingCatalogue(), ...(mode === 'offline' ? [offlinePwa('dist-local')] : [])],
+  plugins: [buildingCatalogue(), ...(mode === 'offline' ? [offlinePwa('dist-local')] : [preloadGame()])],
   publicDir: mode === 'offline' ? 'public-local' : false, // manifest and icons, for the static build only
   // every interface, under any host name or address (LAN IP, Xetatron.local, other clients): Vite's DNS-rebinding guard
   // would otherwise answer 403 to anything but localhost and raw IPs

@@ -1,6 +1,6 @@
-import { BatchedMesh, Matrix4, Color, Material, Vector3, Box3, Frustum, Sphere, type Camera, type DirectionalLight } from 'three';
+import { BatchedMesh, BufferAttribute, type BufferGeometry, Matrix4, Color, Material, Vector3, Box3, Frustum, Sphere, type Camera, type DirectionalLight } from 'three';
 import { hash2, chunkKey, chunkOf, AD_SLOTS } from '@msimcity/shared';
-import { buildModels, allVariants, buildFarModels } from './models';
+import { buildModels, allVariants, buildFarModels, buildFarModel, model } from './models';
 import { Signs, SIGN_MAX_DIST, signLabel, type SignInfo } from './signs';
 import { sceneUniforms } from './materials';
 import { AdvertsView, type AdHostItem } from './adverts';
@@ -10,6 +10,8 @@ import { LeisureAnims } from './leisureAnims';
 import { AmbientView } from './ambient';
 
 const MAX_INSTANCES = 60000;
+/** vertices the shared mesh starts with when designs are added as they appear (?embed); it doubles when they run out */
+const LAZY_VERTS = 200_000;
 
 /** `ad`: the door tile and parcel id of a building or site whose design has ad slots (render/adverts.ts) */
 export interface Placement { key: string; matrix: Matrix4; color: Color; sign?: SignInfo; ad?: [number, number, number] }
@@ -113,16 +115,19 @@ export class Buildings {
   private byDoor = new Map<string, { key: string; matrix: Matrix4 }>();
   private doorsOf = new Map<string, string[]>();
 
-  constructor(material: Material) {
+  constructor(material: Material, private lazy = false) {
     buildModels();
-    const variants = allVariants();
-    const far = buildFarModels();
-    let verts = 0;
-    for (const v of variants) verts += v.geometry.attributes.position.count;
-    for (const g of far.values()) verts += g.attributes.position.count;
-    this.mesh = new BatchedMesh(MAX_INSTANCES, verts, verts, material);
-    for (const v of variants) this.geomIds.set(v.key, this.mesh.addGeometry(v.geometry));
-    for (const [key, g] of far) if (this.geomIds.has(key)) this.farIds.set(key, this.mesh.addGeometry(g));
+    if (lazy) this.mesh = new BatchedMesh(MAX_INSTANCES, LAZY_VERTS, LAZY_VERTS, material); // dergirastgele: designs come as they are placed (geomOf), the page opens over a second sooner
+    else {
+      const variants = allVariants();
+      const far = buildFarModels();
+      let verts = 0;
+      for (const v of variants) verts += v.geometry.attributes.position.count;
+      for (const g of far.values()) verts += g.attributes.position.count;
+      this.mesh = new BatchedMesh(MAX_INSTANCES, verts, verts, material);
+      for (const v of variants) this.geomIds.set(v.key, this.mesh.addGeometry(v.geometry));
+      for (const [key, g] of far) if (this.geomIds.has(key)) this.farIds.set(key, this.mesh.addGeometry(g));
+    }
     this.mesh.perObjectFrustumCulled = false;
     this.mesh.sortObjects = false;
     this.mesh.frustumCulled = false;
@@ -136,6 +141,33 @@ export class Buildings {
     this.mesh.add(this.ambient.group);
   }
 
+  /** The geometry id of a design, adding its full and far models to the shared mesh the first time it is placed (?embed). */
+  private geomOf(key: string): number | undefined {
+    const have = this.geomIds.get(key);
+    if (have !== undefined || !this.lazy) return have;
+    const d = model(key) as (ReturnType<typeof model> & { draft?: boolean }) | undefined;
+    if (!d || d.draft) return undefined;
+    const id = this.addDesign(d.geometry), far = buildFarModel(key);
+    this.geomIds.set(key, id);
+    if (far) this.farIds.set(key, this.addDesign(far));
+    return id;
+  }
+  private addDesign(g: BufferGeometry): number {
+    const m = this.mesh as unknown as { _maxVertexCount: number; _maxIndexCount: number; _reservedRanges: { vertexStart: number; vertexCount: number }[] };
+    const end = m._reservedRanges.at(-1), used = end ? end.vertexStart + end.vertexCount : 0, need = used + g.attributes.position.count;
+    if (need > m._maxVertexCount) { // three r169 cannot resize a batch: copy its attributes into arrays twice the size
+      const size = Math.max(need, m._maxVertexCount * 2), geo = this.mesh.geometry;
+      for (const [name, a] of Object.entries(geo.attributes) as [string, BufferAttribute][]) {
+        const arr = new (a.array.constructor as new (n: number) => typeof a.array)(size * a.itemSize);
+        arr.set(a.array);
+        geo.setAttribute(name, new BufferAttribute(arr, a.itemSize, a.normalized));
+      }
+      geo.dispose(); // the old buffers go; the next draw uploads the new ones
+      m._maxVertexCount = m._maxIndexCount = size;
+    }
+    return this.mesh.addGeometry(g);
+  }
+
   setChunk(key: string, items: Placement[]) {
     const wasNear = this.perChunk.get(key)?.near ?? false;
     this.clear(key);
@@ -145,7 +177,7 @@ export class Buildings {
     const doors: string[] = [];
     for (const item of items) {
       if (item.ad && AD_SLOTS[item.key]) adItems.push({ key: item.key, matrix: item.matrix, door: [item.ad[0], item.ad[1]], parcel: item.ad[2] });
-      const gid = this.geomIds.get(item.key);
+      const gid = this.geomOf(item.key);
       if (gid === undefined) continue;
       let id: number;
       try { id = this.mesh.addInstance(gid); }

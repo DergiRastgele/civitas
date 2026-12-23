@@ -33,11 +33,12 @@ function make(r: Pick<CompiledRecipe, 'ops'>): BufferGeometry {
   return k.build();
 }
 
-/** Build every model once. Keys are `${kind}:${level}:${design}` plus 'crane' and 'site'. */
+/** Register every model once (its geometry is built on first use). Keys are `${kind}:${level}:${design}` plus 'crane' and 'site'. */
 export function buildModels() {
   if (registry.size) return;
   for (const r of [...RECIPES, ...HELPER_RECIPES]) {
-    const d: Design = { key: r.key, geometry: make(r), height: r.height, kind: r.kind, level: r.level, index: r.index, draft: r.draft };
+    let g: BufferGeometry | undefined; // built when first asked for: an embedded page draws a few dozen of the 800 designs (render/buildings.ts)
+    const d: Design = { key: r.key, get geometry() { return (g ??= make(r)); }, height: r.height, kind: r.kind, level: r.level, index: r.index, draft: r.draft };
     registry.set(d.key, d);
     all.push(d);
     if (d.draft) continue;
@@ -117,4 +118,11 @@ export function buildFarModels(): Map<string, BufferGeometry> {
   const out = new Map<string, BufferGeometry>();
   for (const r of RECIPES) if (!r.draft) out.set(r.key, make({ ops: farOps(r.ops) }));
   return out;
+}
+let farRecipes: Map<string, CompiledRecipe> | undefined;
+/** The far-tier geometry of one placeable design; undefined for helpers, which keep their full model. */
+export function buildFarModel(key: string): BufferGeometry | undefined {
+  farRecipes ??= new Map(RECIPES.filter((r) => !r.draft).map((r) => [r.key, r]));
+  const r = farRecipes.get(key);
+  return r && make({ ops: farOps(r.ops) });
 }

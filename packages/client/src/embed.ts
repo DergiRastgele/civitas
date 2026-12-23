@@ -23,6 +23,10 @@ export const rg = (n: number) => { const v = n / rate; return `${v.toLocaleStrin
 
 const post = (m: Record<string, unknown>) => { if (EMBED && parentOrigin) window.parent.postMessage({ type: 'mahalle:state', ...m }, parentOrigin); };
 
+let shown = false;
+/** The first full picture is drawn: said once, so the page can take its loading cover off. */
+export function embedShown() { if (!shown && parentOrigin) { shown = true; post({ shown: true }); } }
+
 let ticketWait: ((t: { ticket: string; name: string }) => void) | null = null;
 let ticket: { ticket: string; name: string } | null = null;
 /** the newest ticket; asks the parent for a fresh one when `renew` (the server said the old one expired) */

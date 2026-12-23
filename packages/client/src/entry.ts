@@ -8,6 +8,8 @@
  *   /?demo= ?city= ?ws= ?local ?at= ?name= ... any query at all: the game, as before
  *   the static offline build    always the game (`__LOCAL_ONLY__`); the home page is the online server's
  */
+import { askConfigEarly } from './serverApi';
+
 const q = new URLSearchParams(location.search);
 
 if (!__LOCAL_ONLY__ && !location.search) {
@@ -24,5 +26,6 @@ if (!__LOCAL_ONLY__ && !location.search) {
     // served by the online server under /play/: the brand leads back to its home page (a static host elsewhere has none, and the link stays on the game)
     void fetch('../api/config', { cache: 'no-store' }).then((r) => r.ok && r.headers.get('content-type')?.includes('json') && document.getElementById('brand')?.setAttribute('href', '../')).catch(() => {});
   } else if (__LOCAL_ONLY__) document.getElementById('brand')?.removeAttribute('href');
+  if (q.has('embed')) askConfigEarly();
   void import('./main');
 }

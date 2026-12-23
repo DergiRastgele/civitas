@@ -3,7 +3,7 @@ import { junctionArmAt, nextArmState, armState, JAM_WHY_STRIDE, VehicleClass } f
 import { type Material, WebGLRenderer, Scene, Mesh, PlaneGeometry, MeshBasicMaterial, Fog, PCFSoftShadowMap, ACESFilmicToneMapping, Quaternion, Vector3 } from 'three';
 import {
   OVERLAY_TEXT, ZONE_TOOLS, CHUNK_SIZE, LAND_PRICE_PER_TILE, spendableMoney, TICKS_PER_DAY, TICK_MS, Terrain, KIND_NAMES, Zone, isCivicId, stopModeOf, kindIdOf, kindManifest, hasFeature,
-  terrainOf, isRoad, zoneOf, isDemoId, DEMO_BY_ID, demoLandmarkSpans, levelOf, underConstruction, checkPurchase, planStructure, FRONT_NAMES, planRunway, isAirfieldAux, isRailAux, hash2, planPlatform, isMetroStationKind, classDef, auxClass, AD_RENTAL, lineSides, underMask, type StationStop, trainCrew, flightManifest, flightPassengers, TRAIN_VMAX, type Flight, type FlightManifest, type TrainInfo, type PlaceVerdict, type Placed, type RunwayPlan, type LandRect, chunkKey, parseKey, localIndex, type Tool, type BuildingInfo, type CitizenInfo, type MetroLineDTO, type FerryLineDTO, type BoatInfo, channelName,
+  terrainOf, isRoad, zoneOf, isDemoId, DEMO_BY_ID, demoLandmarkSpans, levelOf, underConstruction, checkPurchase, planStructure, FRONT_NAMES, planRunway, isAirfieldAux, isRailAux, hash2, planPlatform, isMetroStationKind, classDef, auxClass, AD_RENTAL, lineSides, underMask, type StationStop, trainCrew, flightManifest, flightPassengers, TRAIN_VMAX, type Flight, type FlightManifest, type TrainInfo, type PlaceVerdict, type Placed, type RunwayPlan, type LandRect, chunkKey, chunkOf, parseKey, localIndex, type Tool, type BuildingInfo, type CitizenInfo, type MetroLineDTO, type FerryLineDTO, type BoatInfo, channelName,
 } from '@msimcity/shared';
 import { NetClient } from './net';
 import { LocalGame, AUTOJOIN } from './local/client';
@@ -81,7 +81,8 @@ import { OverlayMap } from './render/overlayMap';
 import { ProblemsPanel, issueTipHtml } from './problems';
 import { OverlayMenu } from './overlays';
 import { SignIn } from './auth';
-import { EMBED, attachEmbed, siteTicket, siteToken } from './embed';
+import { EMBED, attachEmbed, embedShown, siteTicket, siteToken } from './embed';
+import { warmRenderer } from './render/warmup';
 import { basePath } from './serverApi';
 
 // ---- renderer & scene ---------------------------------------------------------------------
@@ -95,6 +96,7 @@ renderer.toneMappingExposure = 1.05;
 
 const scene = new Scene();
 scene.fog = new Fog(0x9fc4e8, 120, 420);
+const warm = EMBED ? warmRenderer(renderer, scene) : null;
 const lighting = new Lighting(scene);
 const rig = new CameraRig(1);
 const world = new ClientWorld();
@@ -102,7 +104,7 @@ const world = new ClientWorld();
 const atlas = buildAtlas();
 atlas.anisotropy = renderer.capabilities.getMaxAnisotropy();
 const groundMaterial = makeGroundMaterial(atlas);
-const buildings = new Buildings(buildingMaterial());
+const buildings = new Buildings(buildingMaterial(), EMBED);
 const views = new Map<string, ChunkView>();
 /**
  * Chunk rebuilds (render/chunkWork.ts, docs/perf.md): one chunk at a time, the most urgent first, its passes within a
@@ -1591,6 +1593,7 @@ function frame(now: number) {
   // the feed leaves out what is under a pixel at 160×90 from the helicopter: people, parked cars, signal heads
   tv.render(renderer, scene, [...overheadOnly, citizens.group, parked.group, junctions.group]);
   fpv.render(renderer, scene, rig.camera, overheadOnly);
+  if (warm && views.size && warm.ready() && !warm.pending() && world.chunks.get(chunkKey(chunkOf(rig.target.x), chunkOf(rig.target.z)))?.dirty === false) embedShown(); // the neighbourhood is on screen: the site takes its cover off
   perf.lap('render');
 }
 requestAnimationFrame(frame);

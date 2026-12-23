@@ -20,7 +20,11 @@ export function basePath(): string {
 }
 
 /** How the deployment is run (`GET /api/config`: SPECTATE, DEFAULT_DEMO, /play/; docs/demo.md "A public showcase"); empty when the server has no answer. */
+let early: Promise<ServerConfig> | undefined;
+/** asks for the config while the game's code is still loading (entry.ts); the first serverConfig() takes that answer */
+export function askConfigEarly() { early = serverConfig(); }
 export async function serverConfig(): Promise<ServerConfig> {
+  if (early) { const e = early; early = undefined; return e; }
   try {
     const r = await fetch(`${apiBase()}/api/config`, { cache: 'no-store', signal: AbortSignal.timeout(4000) }); // the page waits for this: never for long
     return r.ok ? ((await r.json()) as ServerConfig) : {};

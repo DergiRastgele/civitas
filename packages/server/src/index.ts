@@ -235,7 +235,8 @@ async function serve(req: IncomingMessage, res: ServerResponse) {
   try {
     if ((await stat(file)).isDirectory()) file = join(file, 'index.html');
     const body = await readFile(file);
-    res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream' });
+    // built files carry a hash of their content in their name: kept for good; the page that names them is always asked for again
+    res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream', 'cache-control': file.startsWith(join(STATIC, 'assets')) ? 'public, max-age=31536000, immutable' : 'no-cache' });
     res.end(body);
   } catch {
     const body = await readFile(join(STATIC, 'index.html')).catch(() => null);
