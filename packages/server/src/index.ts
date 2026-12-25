@@ -11,7 +11,7 @@ import { createGame, tuneEconomy } from './game';
 import { WsSource } from './transport-ws';
 import { loadWorld, saveWorld } from './store';
 import { seedCommons, seedFrontier } from './seed';
-import { SOCIAL, seedMahalle, ensureVenues, placeHome } from './mahalle';
+import { SOCIAL, seedMahalle, ensureVenues, furnish, plantFreeLots, placeHome } from './mahalle';
 import { seedCity } from './loadtest/cities';
 import { TestCities, testCitiesAvailable, worldLauncherAvailable, watchIdle, stopsChildrenOn, writeDemoMeta } from './testcities';
 import { fillCity } from './fill';
@@ -108,7 +108,7 @@ if (world) {
   else seedCommons(world, seedBuilt);
   console.log(`created new world with seed ${seed}`);
 }
-if (SOCIAL) ensureVenues(world); // #1215, also for a world saved before the venues existed
+if (SOCIAL) { ensureVenues(world); furnish(world); plantFreeLots(world); } // #1215, also for a world saved before the venues existed
 /** Sign-in (docs/accounts.md), for the live world only: demos and test cities are sandboxes and a SPECTATE showcase only looks.
  *  HANKO_API_URL: Hanko (HANKO_AUDIENCE checks the token's `aud`). DEV_AUTH_USERS="user:pass,...": the built-in test sign-in for dev
  *  and UAT (DEV_AUTH_SECRET keeps its tokens across restarts). Not both. ACCOUNTS_FILE moves the bindings; AUTH_CLAIM_EXISTING=1

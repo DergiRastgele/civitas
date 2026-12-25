@@ -1,11 +1,11 @@
 /**
  * dergirastgele Mahalle V2 (MAHALLE_SOCIAL=1): the city game cut down to a social neighbourhood.
- * - Only the commands the site's tool bar uses get through (#1201); everything else is ignored.
+ * - Only walking, talking and looking get through (#1201); there is no building tool, everything else is ignored.
  * - The city simulation does not run (#1202, game.ts) and placed parks and squares open at once (net.ts).
  * - There is no city budget: a mayor's money mirrors their site RG wallet, read before each purchase, and what the
  *   purchase spent is charged to the wallet (#1203). The site API is reached inside the compose network.
  */
-import { MANIFEST } from '@msimcity/shared';
+import { CIVIC_TOOLS, isMultiTile, planStructure, footprintTile, footprintOf, zoneOf, withLevel, type Placed } from '@msimcity/shared';
 import { env } from './env';
 import { packTile, Terrain, TICKS_PER_HOUR, familyOf, subFor, Zone } from '@msimcity/shared';
 import { World, emptyStats } from './world';
@@ -14,17 +14,11 @@ export const SOCIAL = env('MAHALLE_SOCIAL') === '1';
 const SITE = (env('SITE_API_URL') ?? 'http://api:5000').replace(/\/+$/, '');
 const SECRET = env('SITE_AUTH_SECRET')?.trim() ?? '';
 
-/** select, buy and bulldoze, plus the leisure kinds (parks, squares, play areas) */
-const NOT_HERE = new Set(['churchyard', 'cemetery', 'gardencemetery', 'crematorium']);
-export const SOCIAL_TOOLS = new Set<string>(['bulldoze', ...MANIFEST.filter((k) => k.tool && !k.draft && !k.landmark && k.family === 'leisure' && !NOT_HERE.has(k.tool.id)).map((k) => k.tool!.id)]);
-const ALLOWED = new Set(['sub', 'unsub', 'build', 'parcel', 'inspect', 'map', 'walk', 'look', 'say']);
+/** members walk, look, talk and open cards; nothing is built, bought, pulled down or renamed from the scene (homes come from the site's API) */
+const ALLOWED = new Set(['sub', 'unsub', 'inspect', 'map', 'walk', 'look', 'say']);
 
 /** may this message run on a social server? (the client still sends panel/goal requests: those are dropped quietly) */
-export function socialAllowed(m: { t: string; tool?: unknown; under?: unknown }): boolean {
-  if (!ALLOWED.has(m.t)) return false;
-  if (m.t === 'build') return typeof m.tool === 'string' && SOCIAL_TOOLS.has(m.tool) && m.under !== true;
-  return true;
-}
+export const socialAllowed = (m: { t: string }) => ALLOWED.has(m.t);
 
 async function site(path: string, init?: RequestInit): Promise<Response | null> {
   try {
@@ -209,6 +203,65 @@ export function ensureVenues(w: World) {
     if (w.parcelAt(x, y)?.owner !== 'sys') continue; // not this neighbourhood's land
     if ((w.getTile(x, y) >> 3 & 15) !== 0) continue; // something stands there already
     w.setTile(x, y, packTile(Terrain.Grass, false, familyOf(Zone.Commercial), 2), subFor(Zone.Commercial));
+  }
+}
+
+// ── the square and the venue blocks, furnished ────────────────────────────────────────────────────────────────────
+
+/** what a venue looks like from outside, where a plain shop does not say it (the newsstand and the coffee house stay shops) */
+const TOOL_CIVIC: Record<string, number> = CIVIC_TOOLS;
+const VENUE_KIND: Record<string, string> = { 'Kütüphane': 'library', Sahne: 'theatre', Kahvehane: 'gamescafe' };
+/** per block, [tool, x, y] with x, y the north-west tile inside the block; the doors' tiles (venueDoor) and the square's cross of paths stay free */
+const DECOR: Record<string, [string, number, number][]> = {
+  Meydan: [['fishinglake', 0, 0], ['playground', 5, 0], ['citypark', 4, 0], ['citypark', 4, 1], ['citypark', 5, 1], ['citypark', 0, 4], ['citypark', 1, 4], ['citypark', 0, 5], ['citypark', 1, 5], ['citypark', 4, 4], ['citypark', 5, 4], ['citypark', 4, 5], ['citypark', 5, 5]],
+  Kahvehane: [['lakepark', 0, 0], ['tennisclub', 4, 0], ['citypark', 0, 5], ['citypark', 1, 5], ['citypark', 3, 5], ['citypark', 4, 5], ['playground', 5, 5], ['citypark', 5, 3]],
+  'Kütüphane': [['botanic', 0, 1], ['citypark', 5, 0], ['citypark', 5, 1], ['citypark', 5, 3], ['citypark', 5, 4], ['citypark', 5, 5]],
+  'Gazete bayii': [['citypark', 0, 0], ['citypark', 0, 1], ['citypark', 0, 3], ['citypark', 0, 4], ['gallery', 0, 5], ['cityfarm', 4, 0], ['allotments', 4, 4]],
+  Sahne: [['citypark', 0, 0], ['citypark', 1, 0], ['citypark', 3, 0], ['concerthall', 4, 0], ['lakepark', 0, 3], ['citypark', 5, 3], ['citypark', 5, 5]],
+  Kafe: [['citypark', 5, 3], ['citypark', 5, 4], ['citypark', 4, 5], ['citypark', 3, 5], ['pottery', 5, 0], ['fishinglake', 0, 0], ['allotments', 0, 4]],
+};
+/** the kind's footprint laid with its north-west tile on (x, y), its door on a street; null when it does not fit there */
+function layAt(w: World, kind: number, x: number, y: number): Placed | null {
+  const fp = footprintOf(kind), env = { tile: (a: number, b: number) => w.getTile(a, b), aux: (a: number, b: number) => w.auxAt(a, b), sub: (a: number, b: number) => w.subAt(a, b), land: () => null };
+  for (let rot = 0; rot < 4; rot++) {
+    const fw = rot % 2 ? fp.h : fp.w, fh = rot % 2 ? fp.w : fp.h;
+    for (let dy = 0; dy < fh; dy++) for (let dx = 0; dx < fw; dx++) {
+      const v = planStructure(kind, x + dx, y + dy, env, rot);
+      if (!v.ok) continue;
+      let ax = Infinity, ay = Infinity;
+      for (let ly = 0; ly < fp.h; ly++) for (let lx = 0; lx < fp.w; lx++) { const [tx, ty] = footprintTile(v.placed, lx, ly); ax = Math.min(ax, tx); ay = Math.min(ay, ty); }
+      if (ax === x && ay === y) return v.placed;
+    }
+  }
+  return null;
+}
+/** furnishes the neighbourhood's own blocks: only on its land, only where nothing stands, so it is safe on every start */
+export function furnish(w: World) {
+  const one = (kind: number, x: number, y: number) => w.setTile(x, y, packTile(Terrain.Grass, false, familyOf(kind), 1), subFor(kind));
+  for (const s of HOOD_SPOTS) {
+    const x0 = HOOD.x0 + 1 + s.bx * (HOOD.block + 1), y0 = HOOD.y0 + 1 + s.by * (HOOD.block + 1);
+    if (w.parcelAt(x0, y0)?.owner !== 'sys') continue; // not this neighbourhood's land
+    const own = VENUE_KIND[s.name];
+    if (own) { const [x, y] = venueDoor(s.bx, s.by); if (zoneOf(w.getTile(x, y)) === Zone.Commercial) one(TOOL_CIVIC[own], x, y); }
+    for (const [tool, lx, ly] of DECOR[s.name] ?? []) {
+      const kind = TOOL_CIVIC[tool], x = x0 + lx, y = y0 + ly;
+      if (zoneOf(w.getTile(x, y)) !== Zone.None || w.auxAt(x, y)) continue;
+      if (!isMultiTile(kind)) { one(kind, x, y); continue; }
+      const placed = layAt(w, kind, x, y);
+      if (placed) w.placeStructure(placed, { work: 1, priority: 0, built: true });
+      else console.warn(`mahalle: ${tool} does not fit in ${s.name}`);
+    }
+  }
+}
+
+/** a little green on the lots nobody has taken yet, clear of where a house goes up: whoever moves in finds a tree in the garden */
+export function plantFreeLots(w: World) {
+  const park = CIVIC_TOOLS.citypark;
+  for (const [lx, ly] of homeLots()) {
+    const n = Math.abs(lx * 31 + ly * 17) % 5; // a fixed choice per lot, so a restart changes nothing
+    if (n === 0) continue;
+    const [hx] = houseTile(lx, ly), x = hx === lx ? lx + 2 : lx, y = ly + (n % 3);
+    if (!w.parcelAt(x, y) && zoneOf(w.getTile(x, y)) === Zone.None && !w.auxAt(x, y)) w.setTile(x, y, packTile(Terrain.Grass, false, familyOf(park), 1), subFor(park));
   }
 }
 

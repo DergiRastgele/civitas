@@ -83,6 +83,7 @@ import { OverlayMenu } from './overlays';
 import { SignIn } from './auth';
 import { EMBED, attachEmbed, embedShown, siteTicket, siteToken } from './embed';
 import { warmRenderer } from './render/warmup';
+import { istanbulLightHour } from './mahalleClock';
 import { basePath } from './serverApi';
 
 // ---- renderer & scene ---------------------------------------------------------------------
@@ -98,6 +99,7 @@ const scene = new Scene();
 scene.fog = new Fog(0x9fc4e8, 120, 420);
 const warm = EMBED ? warmRenderer(renderer, scene) : null;
 const lighting = new Lighting(scene);
+if (EMBED) lighting.nightLift = 1.9;
 const rig = new CameraRig(1);
 const world = new ClientWorld();
 
@@ -225,7 +227,7 @@ let onlineCount = 0;
 const clock = { day: 0, frac: 0.5, at: performance.now(), rate: 1 };
 /** game days since the last stats message */
 const sinceStats = () => ((performance.now() - clock.at) * clock.rate) / (TICKS_PER_DAY * TICK_MS);
-const liveHour = () => ((clock.frac + sinceStats()) % 1) * 24;
+const liveHour = () => (EMBED ? istanbulLightHour() : ((clock.frac + sinceStats()) % 1) * 24); // the social world's own clock stands still
 /** The server's tick as of now, interpolated from the last stats message (signal phases are a pure function of it). */
 const liveTick = () => Math.floor((clock.day + clock.frac + sinceStats()) * TICKS_PER_DAY);
 /** the same, fractional, for smooth interpolation of planes */

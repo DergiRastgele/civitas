@@ -247,11 +247,6 @@ export class Net {
       const sm = m as unknown as { t: string; x?: unknown; y?: unknown; look?: unknown };
       if (sm.t === 'walk' || sm.t === 'look' || sm.t === 'say') { const now = Date.now(), at = (c.avAt ??= {}); if (now - (at[sm.t] ?? 0) < (sm.t === 'say' ? 2000 : 150)) return; at[sm.t] = now; }
       if (sm.t === 'say') return void this.avSay(c, (sm as { text?: unknown }).text);
-      if (sm.t === 'build' && (sm as { tool?: unknown }).tool === 'bulldoze') { // homes and venues stay up (#1209, #1215)
-        const tiles = (sm as { tiles?: unknown }).tiles;
-        if (Array.isArray(tiles) && tiles.some((t) => Array.isArray(t) && [Zone.Residential, Zone.Commercial].includes(zoneOf(this.w.getTile(Number(t[0]), Number(t[1])) ?? 0) as 1 | 2)))
-          return this.toast(c, 'Evler ve mahalle mekânları yıkılamaz.');
-      }
       if (sm.t === 'walk') return this.avWalk(c, sm.x, sm.y);
       if (sm.t === 'look') return this.avLook(c, sm.look);
       if (!paid && (m.t === 'buy' || m.t === 'build')) return this.paidByRg(c, m);

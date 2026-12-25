@@ -21,6 +21,8 @@ export class Lighting {
   mode: 'live' | 'fixed' = 'live';
   fixedHour = 15.5;
   hour = 12;
+  /** how much brighter than the city's the night floor is (1 = as it is); a neighbourhood where people meet needs faces to read */
+  nightLift = 1;
   /** 0 = no shadows, 1 = 1024px, 2 = 2048px */
   quality = 2;
   private extent = -1;
@@ -85,7 +87,7 @@ export class Lighting {
     }
     this.hemi.color.copy(HEMI_NIGHT_SKY).lerp(HEMI_DAY_SKY, day).lerp(DUSK_SKY, dusk * 0.35);
     this.hemi.groundColor.copy(HEMI_NIGHT_GROUND).lerp(HEMI_DAY_GROUND, day);
-    this.hemi.intensity = 2.6 - 1.55 * day + 0.25 * dusk * (1 - day); // 1.05 by day; the night floor keeps land readable
+    this.hemi.intensity = (2.6 - 1.55 * day + 0.25 * dusk * (1 - day)) * (1 + (this.nightLift - 1) * (1 - day)); // 1.05 by day; the night floor keeps land readable
 
     this.sky.copy(NIGHT_SKY).lerp(DAY_SKY, day);
     this.tmp.copy(this.sky).lerp(DUSK_SKY, dusk);
