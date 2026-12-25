@@ -35,7 +35,7 @@ import type { Adverts } from './sim/adverts';
 import type { News } from './sim/news';
 import type { Utilities } from './sim/utilities';
 import { Overlays } from './overlays';
-import { SOCIAL, socialAllowed, walletUnits, charge, buyRefusal, cleanLook, posOf, spawnTile, walkPath, hiddenFor, checkSay, SAY_MAX, SAY_REFUSAL, HEAR, type Av } from './mahalle';
+import { SOCIAL, socialAllowed, walletUnits, charge, buyRefusal, cleanLook, homeOf, posOf, spawnTile, walkPath, hiddenFor, checkSay, SAY_MAX, SAY_REFUSAL, HEAR, type Av } from './mahalle';
 import { ISSUE_TUNING, OVERLAY_COUNT, Issue } from '@msimcity/shared';
 
 interface Client {
@@ -54,6 +54,8 @@ interface Client {
   sub?: string; paidQueue?: Promise<void>;
   /** Mahalle: when this socket last walked or changed its look (a 150 ms throttle) */
   avAt?: Record<string, number>;
+  /** this page has the member's own room open (another page of theirs may not) */
+  atHome?: boolean;
   /** Mahalle: members this socket must not see or hear (site blocks, both ways), as subs */
   hide?: Set<string>;
 }
@@ -198,7 +200,7 @@ export class Net {
         try { msg = JSON.parse(data); } catch { return; }
         try { this.handle(c, msg); } catch (e) { console.error('handler error', e); }
       });
-      conn.onClose(() => { this.clients.delete(c); this.w.playersDirty = true; if (c.player) { this.leave(c.player.id); if (SOCIAL) this.avLeave(c.player.id); } });
+      conn.onClose(() => { this.clients.delete(c); this.w.playersDirty = true; if (c.player) { this.leave(c.player.id); if (SOCIAL) { if (c.atHome) this.avHome(c, false); this.avLeave(c.player.id); } } });
     });
   }
 
@@ -249,6 +251,7 @@ export class Net {
       if (sm.t === 'say') return void this.avSay(c, (sm as { text?: unknown }).text);
       if (sm.t === 'walk') return this.avWalk(c, sm.x, sm.y);
       if (sm.t === 'look') return this.avLook(c, sm.look);
+      if (sm.t === 'home') return this.avHome(c, (sm as { on?: unknown }).on === true);
       if (!paid && (m.t === 'buy' || m.t === 'build')) return this.paidByRg(c, m);
     }
     switch (m.t) {
@@ -446,7 +449,7 @@ export class Net {
 
   // ── Mahalle V2 (#1205–#1208): members walking about the neighbourhood (mahalle.ts) ──
   private avs = new Map<string, Av>();
-  private avDTO(a: Av, now = Date.now()) { return { id: a.id, name: a.name, look: a.look, path: a.path, age: now - a.t0 }; }
+  private avDTO(a: Av, now = Date.now()) { return { id: a.id, name: a.name, look: a.look, path: a.path, age: now - a.t0, home: a.home ?? null }; }
   /** to everyone who may see `about` (blocks hide both ways) */
   private avCast(m: unknown, about: Av, except?: Client) {
     for (const o of this.clients) if (o !== except && o.player && o.conn.open && !(about.sub && o.hide?.has(about.sub))) this.send(o, m as never);
@@ -488,6 +491,14 @@ export class Net {
     if (!path) return;
     a.path = path; a.t0 = now;
     this.avCast({ t: 'av', a: [this.avDTO(a, now)] }, a);
+  }
+  /** the member is inside their own house (the site's room view): its windows are lit for everyone */
+  private avHome(c: Client, on: boolean) {
+    const a = this.avs.get(c.player!.id), home = on ? homeOf(this.w, c.player!.id) : null;
+    if (!a || (a.home ?? null)?.join() === home?.join()) return;
+    c.atHome = !!home;
+    a.home = home;
+    this.avCast({ t: 'av', a: [this.avDTO(a)] }, a);
   }
   private avLook(c: Client, look: unknown) {
     const a = this.avs.get(c.player!.id), l = cleanLook(look);

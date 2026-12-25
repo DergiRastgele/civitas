@@ -390,8 +390,9 @@ net.on('players', (m) => {
   world.parcelsDirty = true; refreshPanel(); mapMode.parcelsChanged();
 });
 net.on('citizens', (m) => citizens.update(m.c, performance.now()));
+let atHome = false; // inside my own house (the site's room view), sent again likewise
 let myLook: unknown = null; // the look the site sent, sent again whenever the server meets us anew (a reconnect, a restart)
-net.on('av' as never, ((m: Parameters<AvatarsView['update']>[0]) => { if (!avatars.group.parent) scene.add(avatars.group); if (m.all && !avatars.me) rig.dist = Math.min(rig.dist, 16); avatars.update(m); if (m.all && myLook) net.send({ t: 'look', look: myLook } as never); }) as never);
+net.on('av' as never, ((m: Parameters<AvatarsView['update']>[0]) => { if (!avatars.group.parent) scene.add(avatars.group); if (m.all && !avatars.me) rig.dist = Math.min(rig.dist, 16); avatars.update(m); if (m.all && myLook) net.send({ t: 'look', look: myLook } as never); if (m.all && atHome) net.send({ t: 'home', on: true } as never); }) as never);
 net.on('avGone' as never, ((m: { id: string }) => avatars.gone(m.id)) as never);
 let onSay: (m: { id: string; name: string; text: string; mid: string }) => void = () => {};
 net.on('say' as never, ((m: { id: string; name: string; text: string; mid: string }) => { avatars.say(m.id, m.text); onSay(m); }) as never);
@@ -1509,7 +1510,7 @@ function frame(now: number) {
   gravesView.frame(liveTick(), now);
   perf.lap('world');
   citizens.frame(now, dt);
-  if (avatars.me) avatars.frame(now, dt, rig.camera, canvas.clientWidth, canvas.clientHeight, rig.target, world.parcels.values());
+  if (avatars.me) avatars.frame(now, dt, rig.camera, canvas.clientWidth, canvas.clientHeight, rig.target, world.parcels.values(), sceneUniforms.uNight.value);
   lines.stopMarks.setShown(fpv.mode !== 'full');
   lines.frame();
   if (routeView.active) routeView.frame(citizens.positionOf(selectedCitizen), now);
@@ -1611,6 +1612,7 @@ attachEmbed({
     follow: (on) => { avatars.follow = on; },
     walkTo: (id) => { const at = avatars.where(id); if (at) { net.send({ t: 'walk', x: Math.round(at[0]), y: Math.round(at[1]) } as never); } },
     look: (l) => { myLook = l; net.send({ t: 'look', look: l } as never); },
+    home: (on) => { atHome = on; net.send({ t: 'home', on } as never); },
     onPeople: (fn) => { avatars.onPeople = fn; },
     onVenue: (fn) => { avatars.onVenue = fn; },
     walkTile: (x, y) => net.send({ t: 'walk', x, y } as never),

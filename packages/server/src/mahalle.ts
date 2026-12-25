@@ -15,7 +15,7 @@ const SITE = (env('SITE_API_URL') ?? 'http://api:5000').replace(/\/+$/, '');
 const SECRET = env('SITE_AUTH_SECRET')?.trim() ?? '';
 
 /** members walk, look, talk and open cards; nothing is built, bought, pulled down or renamed from the scene (homes come from the site's API) */
-const ALLOWED = new Set(['sub', 'unsub', 'inspect', 'map', 'walk', 'look', 'say']);
+const ALLOWED = new Set(['sub', 'unsub', 'inspect', 'map', 'walk', 'look', 'say', 'home']);
 
 /** may this message run on a social server? (the client still sends panel/goal requests: those are dropped quietly) */
 export const socialAllowed = (m: { t: string }) => ALLOWED.has(m.t);
@@ -82,7 +82,7 @@ export function buyRefusal(x: number, y: number, ww: number, hh: number): string
 
 /** what the site's character becomes in the scene: colours as 24-bit numbers, hair/clothes as feature names */
 export interface AvLook { skin: number; hair: number; top: number; legs: number; shoes: number; style: string[] }
-export interface Av { id: string; name: string; look: AvLook | null; path: [number, number][]; t0: number; sub?: string }
+export interface Av { id: string; name: string; look: AvLook | null; path: [number, number][]; t0: number; sub?: string; /** their house's tile while they are inside it */ home?: [number, number] | null }
 export const WALK_TILES_PER_S = 2.4;
 const STYLES = new Set(['hairLong', 'hairBun', 'hairCap', 'hairQuiff', 'hairAfro', 'hairTail', 'skirt', 'shorts', 'shortSleeves', 'coat', 'cap', 'backpack']);
 
@@ -168,6 +168,12 @@ export function homeLots(): [number, number][] {
 export const homeName = (name: string) => `${name} evi`;
 /** the house on its lot: the middle of the side that faces the street */
 const houseTile = (lx: number, ly: number): [number, number] => [(lx - HOOD.x0 - 1) % (HOOD.block + 1) === 0 ? lx : lx + LOT - 1, ly + 1];
+
+/** the member's house tile, or null when they have no home */
+export function homeOf(w: World, owner: string): [number, number] | null {
+  for (const p of w.parcels.values()) if (p.owner === owner && p.w === LOT && p.h === LOT) return houseTile(p.x, p.y);
+  return null;
+}
 
 /** gives the player a lot with a house on it, or says why not */
 export function placeHome(w: World, owner: string, name: string, style: number): { x: number; y: number; w: number; h: number; door: [number, number] } | string {

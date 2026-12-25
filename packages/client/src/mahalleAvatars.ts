@@ -3,11 +3,11 @@
  * each member's path; this draws them with the pedestrians' figure in the colours of their site character, writes their
  * name over their head, and keeps the camera on the member's own figure while following is on.
  */
-import { Group, Vector3, type Camera } from 'three';
+import { AdditiveBlending, CanvasTexture, Group, Sprite, SpriteMaterial, Vector3, type Camera } from 'three';
 import { Crowd, G, type Look } from './render/people';
 
 export interface AvLook { skin: number; hair: number; top: number; legs: number; shoes: number; style: string[] }
-interface Av { id: string; name: string; look: AvLook | null; path: [number, number][]; t0: number; at: [number, number]; yaw: number; gait: number }
+interface Av { id: string; name: string; look: AvLook | null; path: [number, number][]; t0: number; at: [number, number]; yaw: number; gait: number; home: [number, number] | null }
 const SPEED = 2.4; // tiles a second, as the server
 /** members stand taller than the city's pedestrians, so they read at the neighbourhood's zoom */
 const SCALE = 2.6;
@@ -34,6 +34,17 @@ function along(a: Av, now: number): { at: [number, number]; moving: boolean; dir
   return { at: a.path[a.path.length - 1], moving: false, dir: [0, 0] };
 }
 
+let glowMap: CanvasTexture | null = null;
+/** a soft round light, drawn once */
+function glow(): CanvasTexture {
+  if (glowMap) return glowMap;
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d')!, r = g.createRadialGradient(64, 64, 2, 64, 64, 64);
+  r.addColorStop(0, 'rgba(255,255,255,.95)'); r.addColorStop(0.25, 'rgba(255,255,255,.45)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 128, 128);
+  return (glowMap = new CanvasTexture(c));
+}
+
 export class AvatarsView {
   group = new Group();
   private crowd = new Crowd(true, 96, undefined, true);
@@ -49,6 +60,7 @@ export class AvatarsView {
   onVenue: (name: string | null) => void = () => {};
   private venue: string | null = null;
   private signs = new Map<string, HTMLDivElement>();
+  private lights = new Map<string, Sprite>();
 
   constructor(private groundY: (x: number, z: number) => number) {
     this.group.add(this.crowd.mesh);
@@ -59,13 +71,14 @@ export class AvatarsView {
   }
 
   /** {t:'av'}: one or more members (all: the whole list on arrival) */
-  update(m: { all?: boolean; you?: string; a: { id: string; name: string; look: AvLook | null; path: [number, number][]; age: number }[] }) {
+  update(m: { all?: boolean; you?: string; a: { id: string; name: string; look: AvLook | null; path: [number, number][]; age: number; home?: [number, number] | null }[] }) {
     if (m.you) this.me = m.you;
     if (m.all) { for (const id of [...this.avs.keys()]) this.gone(id); }
     const now = performance.now();
     for (const d of m.a) {
       const old = this.avs.get(d.id);
-      this.avs.set(d.id, { id: d.id, name: d.name, look: d.look, path: d.path, t0: now - d.age, at: old?.at ?? d.path[0], yaw: old?.yaw ?? 0, gait: old?.gait ?? 0 });
+      this.avs.set(d.id, { id: d.id, name: d.name, look: d.look, path: d.path, t0: now - d.age, at: old?.at ?? d.path[0], yaw: old?.yaw ?? 0, gait: old?.gait ?? 0, home: d.home ?? null });
+      this.light(d.id, d.home ?? null);
       if (!this.labels.has(d.id)) {
         const el = document.createElement('div');
         el.style.cssText = 'position:absolute;transform:translate(-50%,-100%);padding:2px 6px;border-radius:6px;background:rgba(21,18,14,.72);color:#eee7da;white-space:nowrap';
@@ -77,8 +90,17 @@ export class AvatarsView {
     }
     this.people();
   }
+  /** the warm light on a house whose owner is inside, seen as it gets dark */
+  private light(id: string, at: [number, number] | null) {
+    const old = this.lights.get(id);
+    if (!at) { if (old) { this.group.remove(old); old.material.dispose(); this.lights.delete(id); } return; }
+    const s = old ?? new Sprite(new SpriteMaterial({ map: glow(), color: 0xffb648, blending: AdditiveBlending, transparent: true, depthWrite: false, depthTest: false, fog: false }));
+    if (!old) { this.lights.set(id, s); this.group.add(s); }
+    s.position.set(at[0] + 0.5, this.groundY(at[0] + 0.5, at[1] + 0.5) + 0.45, at[1] + 0.5);
+    s.scale.setScalar(3.2);
+  }
   gone(id: string) {
-    this.avs.delete(id);
+    this.avs.delete(id); this.light(id, null);
     this.labels.get(id)?.remove(); this.labels.delete(id);
     this.people();
   }
@@ -100,7 +122,8 @@ export class AvatarsView {
   /** where a member stands now (tile coordinates), e.g. to walk over to them */
   where(id: string): [number, number] | null { return this.avs.get(id)?.at ?? null; }
 
-  frame(now: number, dt: number, camera: Camera, w: number, h: number, target: Vector3, lots: Iterable<Lot>) {
+  frame(now: number, dt: number, camera: Camera, w: number, h: number, target: Vector3, lots: Iterable<Lot>, night: number) {
+    for (const s of this.lights.values()) { s.visible = night > 0.05; s.material.opacity = night * (0.8 + 0.06 * Math.sin(now / 700)); }
     this.crowd.begin();
     this.venues(lots, camera, w, h);
     for (const a of this.avs.values()) {
