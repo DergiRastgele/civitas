@@ -150,7 +150,7 @@ export class AvatarsView {
     const at = this.avs.get(this.me)?.at;
     let near: string | null = null;
     for (const p of lots) {
-      if (p.owner !== 'sys' || !p.name || !VENUES.has(p.name)) continue;
+      if (p.owner !== 'sys' || !p.name || !(VENUES.has(p.name) || p.name.endsWith(' Muhtarlığı'))) continue;
       let el = this.signs.get(p.name);
       if (!el) {
         el = document.createElement('div');

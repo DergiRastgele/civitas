@@ -51,7 +51,16 @@ export const HOOD_SPOTS: { bx: number; by: number; name: string }[] = [
   { bx: 2, by: 3, name: 'Sahne' }, { bx: 1, by: 1, name: 'Kafe' },
 ];
 const inHood = (x: number, y: number) => x >= HOOD.x0 && y >= HOOD.y0 && x < HOOD.x0 + HOOD.size && y < HOOD.y0 + HOOD.size;
-const isStreet = (x: number, y: number) => (x - HOOD.x0) % (HOOD.block + 1) === 0 || (y - HOOD.y0) % (HOOD.block + 1) === 0;
+/** the place in the street grid, which runs on into the neighbourhoods opened later (0 = a street) */
+const grid = (v: number, from: number) => { const b = HOOD.block + 1; return (((v - from) % b) + b) % b; };
+const isStreet = (x: number, y: number) => grid(x, HOOD.x0) === 0 || grid(y, HOOD.y0) === 0;
+
+// the municipality's land is 3 × 3 neighbourhoods sharing their edge streets, numbered row by row; 4 is the first one, the rest are opened by the mayor (belediye.ts)
+export const FIRST_HOOD = 4;
+export const hoodAt = (i: number): [number, number] => [HOOD.x0 + ((i % 3) - 1) * (HOOD.size - 1), HOOD.y0 + (Math.floor(i / 3) - 1) * (HOOD.size - 1)];
+export const openHoods = (w?: World): number[] => [FIRST_HOOD, ...Object.entries(w?.muni?.hoods ?? {}).filter(([i, h]) => h.at && Number(i) !== FIRST_HOOD).sort((a, b) => a[1].at! - b[1].at!).map(([i]) => Number(i))];
+export const inHoodNo = (i: number, x: number, y: number) => { const [hx, hy] = hoodAt(i); return x >= hx && y >= hy && x < hx + HOOD.size && y < hy + HOOD.size; };
+export const inOpen = (w: World, x: number, y: number) => openHoods(w).some((i) => inHoodNo(i, x, y));
 
 export function seedMahalle(w: World) {
   const { x0, y0, size, block } = HOOD;
@@ -70,9 +79,9 @@ export function seedMahalle(w: World) {
 }
 
 /** Mahalle land is bought inside the neighbourhood's blocks only, never on its streets */
-export function buyRefusal(x: number, y: number, ww: number, hh: number): string | null {
+export function buyRefusal(x: number, y: number, ww: number, hh: number, w?: World): string | null {
   for (let yy = y; yy < y + hh; yy++) for (let xx = x; xx < x + ww; xx++) {
-    if (!inHood(xx, yy)) return 'Mahalle sınırının dışı alınamaz.';
+    if (!(w ? inOpen(w, xx, yy) : inHood(xx, yy))) return 'Mahalle sınırının dışı alınamaz.';
     if (isStreet(xx, yy)) return 'Sokaklar herkesin; arsayı bir bloğun içinden seç.';
   }
   return null;
@@ -118,10 +127,10 @@ export function spawnTile(): [number, number] {
 /**
  * The shortest way on foot from `from` to the walkable tile nearest `to` (4-neighbour BFS inside the neighbourhood;
  * `walkable` says which tiles a person can cross: streets, the square, open ground). ponytail: BFS over the 36×36 hood,
- * fine while the neighbourhood is this size; A* with a heap if it grows past a few thousand tiles.
+ * about 40 ms at worst with all nine open (belediye-check measures it); A* with a heap if that ever shows.
  */
-export function walkPath(from: [number, number], to: [number, number], walkable: (x: number, y: number) => boolean): [number, number][] | null {
-  const ok = (x: number, y: number) => inHood(x, y) && walkable(x, y);
+export function walkPath(from: [number, number], to: [number, number], walkable: (x: number, y: number) => boolean, inside = inHood): [number, number][] | null {
+  const ok = (x: number, y: number) => inside(x, y) && walkable(x, y);
   const key = (x: number, y: number) => `${x},${y}`;
   const bfs = (sx: number, sy: number, stop: (x: number, y: number) => boolean, through: (x: number, y: number) => boolean) => {
     const prev = new Map<string, string | null>([[key(sx, sy), null]]);
@@ -131,7 +140,7 @@ export function walkPath(from: [number, number], to: [number, number], walkable:
       if (stop(x, y)) return { end: [x, y] as [number, number], prev };
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const nx = x + dx, ny = y + dy, k = key(nx, ny);
-        if (!prev.has(k) && inHood(nx, ny) && through(nx, ny)) { prev.set(k, key(x, y)); q.push([nx, ny]); }
+        if (!prev.has(k) && inside(nx, ny) && through(nx, ny)) { prev.set(k, key(x, y)); q.push([nx, ny]); }
       }
     }
     return null;
@@ -156,21 +165,24 @@ export const HOME_STYLES: Record<number, { name: string; level: number }> = { 1:
 const LOT = 3;
 const spotBlock = (bx: number, by: number) => HOOD_SPOTS.some((s) => s.bx === bx && s.by === by);
 /** every home lot: four per free block, each touching the street on two sides */
-export function homeLots(): [number, number][] {
-  const out: [number, number][] = [];
+export function homeLots(w?: World): [number, number][] { return openHoods(w).flatMap(hoodLots); }
+export function hoodLots(hood: number): [number, number][] {
+  const out: [number, number][] = [], [hx, hy] = hoodAt(hood);
   for (let by = 0; by < HOOD.blocks; by++) for (let bx = 0; bx < HOOD.blocks; bx++) {
-    if (spotBlock(bx, by)) continue;
-    const x0 = HOOD.x0 + 1 + bx * (HOOD.block + 1), y0 = HOOD.y0 + 1 + by * (HOOD.block + 1);
+    if (hood === FIRST_HOOD ? spotBlock(bx, by) : bx === 2 && by === 2) continue; // a later neighbourhood has only its square
+    const x0 = hx + 1 + bx * (HOOD.block + 1), y0 = hy + 1 + by * (HOOD.block + 1);
     for (let q = 0; q < 4; q++) out.push([x0 + (q % 2) * LOT, y0 + (q >> 1) * LOT]);
   }
   return out;
 }
 export const homeName = (name: string) => `${name} evi`;
 /** the house on its lot: the middle of the side that faces the street */
-const houseTile = (lx: number, ly: number): [number, number] => [(lx - HOOD.x0 - 1) % (HOOD.block + 1) === 0 ? lx : lx + LOT - 1, ly + 1];
+const houseTile = (lx: number, ly: number): [number, number] => [grid(lx, HOOD.x0) === 1 ? lx : lx + LOT - 1, ly + 1];
 
 /** free for a new home: nobody's land, bare or with a single tree on it (what the municipality built there keeps the lot) */
-const lotTile = (w: World, x: number, y: number) => !w.parcelAt(x, y) && !isRoad(w.getTile(x, y)) && !w.auxAt(x, y) && (zoneOf(w.getTile(x, y)) === Zone.None || w.kindIdAt(x, y) === CIVIC_TOOLS.citypark);
+export const lotTile = (w: World, x: number, y: number) => !w.parcelAt(x, y) && !isRoad(w.getTile(x, y)) && !w.auxAt(x, y) && (zoneOf(w.getTile(x, y)) === Zone.None || w.kindIdAt(x, y) === CIVIC_TOOLS.citypark);
+
+export const lotFree = (w: World, x: number, y: number) => { for (let yy = y; yy < y + LOT; yy++) for (let xx = x; xx < x + LOT; xx++) if (!lotTile(w, xx, yy)) return false; return true; };
 
 /** the member's house tile, or null when they have no home */
 export function homeOf(w: World, owner: string): [number, number] | null {
@@ -182,7 +194,7 @@ export function homeOf(w: World, owner: string): [number, number] | null {
 export function placeHome(w: World, owner: string, name: string, style: number): { x: number; y: number; w: number; h: number; door: [number, number] } | string {
   const look = HOME_STYLES[style] ?? HOME_STYLES[1];
   for (const p of w.parcels.values()) if (p.owner === owner && p.name === homeName(name)) return 'has home';
-  const lot = homeLots().find(([x, y]) => { for (let yy = y; yy < y + LOT; yy++) for (let xx = x; xx < x + LOT; xx++) if (!lotTile(w, xx, yy)) return false; return true; });
+  const lot = homeLots(w).find(([x, y]) => lotFree(w, x, y)); // the first neighbourhood fills up first, then the later ones in the order they were opened
   if (!lot) return 'full';
   const [lx, ly] = lot;
   const parcel = { id: w.nextId++, owner, name: homeName(name), x: lx, y: ly, w: LOT, h: LOT, taxRate: 0, stats: emptyStats() };
@@ -221,7 +233,7 @@ export function ensureVenues(w: World) {
 const TOOL_CIVIC: Record<string, number> = CIVIC_TOOLS;
 const VENUE_KIND: Record<string, string> = { 'Kütüphane': 'library', Sahne: 'theatre', Kahvehane: 'gamescafe' };
 /** per block, [tool, x, y] with x, y the north-west tile inside the block; the doors' tiles (venueDoor) and the square's cross of paths stay free */
-const DECOR: Record<string, [string, number, number][]> = {
+export const DECOR: Record<string, [string, number, number][]> = {
   Meydan: [['fishinglake', 0, 0], ['playground', 5, 0], ['citypark', 4, 0], ['citypark', 4, 1], ['citypark', 5, 1], ['citypark', 0, 4], ['citypark', 1, 4], ['citypark', 0, 5], ['citypark', 1, 5], ['citypark', 4, 4], ['citypark', 5, 4], ['citypark', 4, 5], ['citypark', 5, 5]],
   Kahvehane: [['lakepark', 0, 0], ['tennisclub', 4, 0], ['citypark', 0, 5], ['citypark', 1, 5], ['citypark', 3, 5], ['citypark', 4, 5], ['playground', 5, 5], ['citypark', 5, 3]],
   'Kütüphane': [['botanic', 0, 1], ['citypark', 5, 0], ['citypark', 5, 1], ['citypark', 5, 3], ['citypark', 5, 4], ['citypark', 5, 5]],
@@ -244,29 +256,32 @@ function layAt(w: World, kind: number, x: number, y: number): Placed | null {
   }
   return null;
 }
+const one = (w: World, kind: number, x: number, y: number) => w.setTile(x, y, packTile(Terrain.Grass, false, familyOf(kind), 1), subFor(kind));
+/** the list's pieces on the block whose north-west tile is (x0, y0), only where nothing stands */
+export function decorate(w: World, x0: number, y0: number, list: [string, number, number][], name: string) {
+  for (const [tool, lx, ly] of list) {
+    const kind = TOOL_CIVIC[tool], x = x0 + lx, y = y0 + ly;
+    if (zoneOf(w.getTile(x, y)) !== Zone.None || w.auxAt(x, y)) continue;
+    if (!isMultiTile(kind)) { one(w, kind, x, y); continue; }
+    const placed = layAt(w, kind, x, y);
+    if (placed) w.placeStructure(placed, { work: 1, priority: 0, built: true });
+    else console.warn(`mahalle: ${tool} does not fit in ${name}`);
+  }
+}
 /** furnishes the neighbourhood's own blocks: only on its land, only where nothing stands, so it is safe on every start */
 export function furnish(w: World) {
-  const one = (kind: number, x: number, y: number) => w.setTile(x, y, packTile(Terrain.Grass, false, familyOf(kind), 1), subFor(kind));
   for (const s of HOOD_SPOTS) {
     const x0 = HOOD.x0 + 1 + s.bx * (HOOD.block + 1), y0 = HOOD.y0 + 1 + s.by * (HOOD.block + 1);
     if (w.parcelAt(x0, y0)?.owner !== 'sys') continue; // not this neighbourhood's land
     const own = VENUE_KIND[s.name];
-    if (own) { const [x, y] = venueDoor(s.bx, s.by); if (zoneOf(w.getTile(x, y)) === Zone.Commercial) one(TOOL_CIVIC[own], x, y); }
-    for (const [tool, lx, ly] of DECOR[s.name] ?? []) {
-      const kind = TOOL_CIVIC[tool], x = x0 + lx, y = y0 + ly;
-      if (zoneOf(w.getTile(x, y)) !== Zone.None || w.auxAt(x, y)) continue;
-      if (!isMultiTile(kind)) { one(kind, x, y); continue; }
-      const placed = layAt(w, kind, x, y);
-      if (placed) w.placeStructure(placed, { work: 1, priority: 0, built: true });
-      else console.warn(`mahalle: ${tool} does not fit in ${s.name}`);
-    }
+    if (own) { const [x, y] = venueDoor(s.bx, s.by); if (zoneOf(w.getTile(x, y)) === Zone.Commercial) one(w, TOOL_CIVIC[own], x, y); }
+    decorate(w, x0, y0, DECOR[s.name] ?? [], s.name);
   }
 }
-
 /** a little green on the lots nobody has taken yet, clear of where a house goes up: whoever moves in finds a tree in the garden */
-export function plantFreeLots(w: World) {
+export function plantFreeLots(w: World, lots = homeLots(w)) {
   const park = CIVIC_TOOLS.citypark;
-  for (const [lx, ly] of homeLots()) {
+  for (const [lx, ly] of lots) {
     const n = Math.abs(lx * 31 + ly * 17) % 5; // a fixed choice per lot, so a restart changes nothing
     if (n === 0) continue;
     const [hx] = houseTile(lx, ly), x = hx === lx ? lx + 2 : lx, y = ly + (n % 3);

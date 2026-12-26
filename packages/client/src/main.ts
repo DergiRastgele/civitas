@@ -1,6 +1,6 @@
 import { JunctionTools, isJunctionTool } from './junctiontools';
 import { junctionArmAt, nextArmState, armState, JAM_WHY_STRIDE, VehicleClass } from '@msimcity/shared';
-import { type Material, WebGLRenderer, Scene, Mesh, PlaneGeometry, MeshBasicMaterial, Fog, PCFSoftShadowMap, ACESFilmicToneMapping, Quaternion, Vector3 } from 'three';
+import { type Material, WebGLRenderer, Scene, Mesh, PlaneGeometry, MeshBasicMaterial, InstancedMesh, BoxGeometry, Matrix4, Fog, PCFSoftShadowMap, ACESFilmicToneMapping, Quaternion, Vector3 } from 'three';
 import {
   OVERLAY_TEXT, ZONE_TOOLS, CHUNK_SIZE, LAND_PRICE_PER_TILE, spendableMoney, TICKS_PER_DAY, TICK_MS, Terrain, KIND_NAMES, Zone, isCivicId, stopModeOf, kindIdOf, kindManifest, hasFeature,
   terrainOf, isRoad, zoneOf, isDemoId, DEMO_BY_ID, demoLandmarkSpans, levelOf, underConstruction, checkPurchase, planStructure, FRONT_NAMES, planRunway, isAirfieldAux, isRailAux, hash2, planPlatform, isMetroStationKind, classDef, auxClass, AD_RENTAL, lineSides, underMask, type StationStop, trainCrew, flightManifest, flightPassengers, TRAIN_VMAX, type Flight, type FlightManifest, type TrainInfo, type PlaceVerdict, type Placed, type RunwayPlan, type LandRect, chunkKey, chunkOf, parseKey, localIndex, type Tool, type BuildingInfo, type CitizenInfo, type MetroLineDTO, type FerryLineDTO, type BoatInfo, channelName,
@@ -155,6 +155,15 @@ hoverMesh.visible = false;
 const rectMesh = new Mesh(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: 0x62d2a2, transparent: true, opacity: 0.35, depthWrite: false }));
 rectMesh.visible = false;
 scene.add(hoverMesh, rectMesh);
+/** dergirastgele: the places a mayor has marked for demolition, seen through the buildings */
+const markMesh = new InstancedMesh(new BoxGeometry(1, 0.5, 1).translate(0, 0.25, 0), new MeshBasicMaterial({ color: 0xe0402f, transparent: true, opacity: 0.45, depthTest: false, depthWrite: false }), 401);
+markMesh.count = 0; markMesh.frustumCulled = false; markMesh.renderOrder = 50;
+scene.add(markMesh);
+const showMarks = (rects: number[][]) => {
+  const m = new Matrix4();
+  rects.forEach(([x, y, w, h], i) => markMesh.setMatrixAt(i, m.makeScale(w - 0.1, 1, h - 0.1).setPosition(x + w / 2, 0.02, y + h / 2)));
+  markMesh.count = rects.length; markMesh.instanceMatrix.needsUpdate = true;
+};
 const footprint = new FootprintOverlay(); // outline, door arrow and marks of the structure being placed or hovered
 scene.add(footprint.group);
 
@@ -1596,7 +1605,7 @@ function frame(now: number) {
   buildings.updateLod(cams, lighting.sun); // detail tiers and culling (render/buildings.ts)
   roads.frame(cams, signalled); // road geometry near the cameras, its furniture, the lamp map (render/roads.ts)
   perf.lap('lod');
-  const overheadOnly = [hoverMesh, rectMesh, footprint.group, routeView.group, parcelsView.group, issuesView.group, roadTool.group, streetRules.group];
+  const overheadOnly = [hoverMesh, rectMesh, markMesh, footprint.group, routeView.group, parcelsView.group, issuesView.group, roadTool.group, streetRules.group];
   // the feed leaves out what is under a pixel at 160×90 from the helicopter: people, parked cars, signal heads
   tv.render(renderer, scene, [...overheadOnly, citizens.group, parked.group, junctions.group]);
   fpv.render(renderer, scene, rig.camera, overheadOnly);
@@ -1620,7 +1629,8 @@ attachEmbed({
     onPeople: (fn) => { avatars.onPeople = fn; },
     onVenue: (fn) => { avatars.onVenue = fn; },
     muni: (m) => net.send({ t: 'muni', ...m } as never),
-    pick: (on) => { picking = on; },
+    pick: (on) => { picking = on; if (!on) showMarks([]); },
+    mark: showMarks,
     onPick: (fn) => { onPick = fn; },
     onMuni: (fn) => { onMuni = fn; },
     walkTile: (x, y) => net.send({ t: 'walk', x, y } as never),

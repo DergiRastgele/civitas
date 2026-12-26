@@ -35,8 +35,8 @@ import type { Adverts } from './sim/adverts';
 import type { News } from './sim/news';
 import type { Utilities } from './sim/utilities';
 import { Overlays } from './overlays';
-import { MSG, logWork, muniBuild, muniMap, muniRaze, muniRoad, muniTarget } from './belediye';
-import { SOCIAL, socialAllowed, walletUnits, charge, buyRefusal, cleanLook, homeOf, posOf, spawnTile, walkPath, hiddenFor, checkSay, SAY_MAX, SAY_REFUSAL, HEAR, type Av } from './mahalle';
+import { MARKS, MSG, logWork, muhtarOf, muniBuild, muniMap, muniMarks, muniRaze, muniRoad, muniTarget, openHood, setMuhtar, type Work } from './belediye';
+import { SOCIAL, socialAllowed, walletUnits, charge, buyRefusal, cleanLook, homeOf, inOpen, posOf, spawnTile, walkPath, hiddenFor, checkSay, SAY_MAX, SAY_REFUSAL, HEAR, type Av } from './mahalle';
 import { ISSUE_TUNING, OVERLAY_COUNT, Issue } from '@msimcity/shared';
 
 interface Client {
@@ -465,7 +465,7 @@ export class Net {
     const seen = [...this.avs.values()].filter((v) => !(v.sub && c.hide?.has(v.sub)));
     this.send(c, { t: 'av', all: true, you: p.id, a: seen.map((v) => this.avDTO(v)) } as never);
     this.avCast({ t: 'av', a: [this.avDTO(a)] }, a, c);
-    this.send(c, { t: 'muniMap', mayor: !!c.mayor, ...muniMap(this.w) } as never);
+    this.muniSend(c);
   }
   private async avSay(c: Client, raw: unknown) {
     const a = this.avs.get(c.player!.id), text = String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, SAY_MAX);
@@ -490,30 +490,59 @@ export class Net {
   private avWalk(c: Client, x: unknown, y: unknown) {
     const a = this.avs.get(c.player!.id), tx = Math.floor(Number(x)), ty = Math.floor(Number(y));
     if (!a || !Number.isFinite(tx) || !Number.isFinite(ty)) return;
-    const now = Date.now(), path = walkPath(posOf(a, now), [tx, ty], this.walkable);
+    const now = Date.now(), path = walkPath(posOf(a, now), [tx, ty], this.walkable, (a, b) => inOpen(this.w, a, b));
     if (!path) return;
     a.path = path; a.t0 = now;
     this.avCast({ t: 'av', a: [this.avDTO(a, now)] }, a);
   }
-  /** the municipality (belediye.ts): the map for everyone, works for the mayor; what a demolition takes down is asked about first ('ask') */
+  /** the municipality (belediye.ts): the map for everyone, works for the mayor and, in their own neighbourhood, a muhtar; what a demolition takes down is marked first ('ask') */
   private muni(c: Client, m: Record<string, unknown>) {
     const now = Date.now(), at = (c.avAt ??= {});
     if (now - (at.muni ?? 0) < 120) return;
     at.muni = now;
-    if (m.op === 'map') return this.send(c, { t: 'muniMap', mayor: !!c.mayor, ...muniMap(this.w) } as never);
-    if (!c.mayor) return this.toast(c, MSG.office);
-    const [x, y, x2, y2] = [m.x, m.y, m.x2, m.y2].map((v) => Math.floor(Number(v)));
+    if (m.op === 'map') return this.muniSend(c);
+    const own = muhtarOf(this.w, c.player!.id), by = c.mayor ? undefined : own ?? undefined, who = c.player!.name;
+    if (!c.mayor && own === null) return this.toast(c, MSG.office);
+    const done = (w: Omit<Work, 'at' | 'who'>) => { logWork(this.w, { at: now, who, ...w }); this.muniTell(); };
+    if (m.op === 'open' || m.op === 'muhtar') {
+      if (!c.mayor) return this.toast(c, MSG.mayor);
+      const i = Number(m.i), id = String(m.id ?? '');
+      const r = m.op === 'open' ? openHood(this.w, i, String(m.name ?? ''), now) : setMuhtar(this.w, i, id);
+      if (!r.ok) return this.toast(c, r.msg);
+      const d = muniMap(this.w).districts[i];
+      done({ op: m.op, kind: r.kind, x: d.x + (d.w >> 1), y: d.y + (d.h >> 1), n: 1, ...(m.op === 'muhtar' ? { to: d.muhtar ?? '' } : {}) });
+      if (m.op === 'muhtar' && id) for (const o of this.clients) if (o.player?.id === id) this.toast(o, `${r.kind} muhtarı oldun. Mahallendeki işler için Belediye'yi aç.`, 'info');
+      return;
+    }
+    const [x, y, x2, y2] = [m.x, m.y, m.x2, m.y2].map((v) => Math.floor(Number(v))), area = Number.isFinite(x2) && Number.isFinite(y2);
+    if (m.op === 'raze' && Array.isArray(m.list)) {
+      const kinds: string[] = [];
+      let first: [number, number] | null = null, why = '';
+      for (const q of m.list.slice(0, MARKS) as unknown[]) {
+        const [a, b] = Array.isArray(q) ? q.map((v) => Math.floor(Number(v))) : [];
+        if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
+        const r = muniRaze(this.w, a, b, by);
+        if (r.ok) { kinds.push(r.kind); first ??= [a, b]; } else why ||= r.msg;
+      }
+      if (why) this.toast(c, kinds.length ? `Bir kısmı yıkılamadı: ${why}` : why);
+      if (first) done({ op: 'raze', kind: new Set(kinds).size === 1 ? kinds[0] : '', x: first[0], y: first[1], n: kinds.length });
+      return;
+    }
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-    if (m.op === 'ask') { const r = muniTarget(this.w, x, y); return r.ok ? this.send(c, { t: 'muniAsk', x, y, kind: r.kind } as never) : this.toast(c, r.msg); }
+    if (m.op === 'ask') {
+      if (!area) { const r = muniTarget(this.w, x, y, by); if (!r.ok) return this.toast(c, r.msg); }
+      const marks = muniMarks(this.w, x, y, area ? x2 : x, area ? y2 : y, by);
+      return marks.length ? this.send(c, { t: 'muniAsk', x, y, kind: marks[0].kind, marks } as never) : this.toast(c, MSG.none);
+    }
     const op = m.op === 'build' || m.op === 'road' || m.op === 'raze' ? m.op : null;
-    if (!op || (op === 'road' && (!Number.isFinite(x2) || !Number.isFinite(y2)))) return;
-    const r = op === 'build' ? muniBuild(this.w, String(m.tool), x, y) : op === 'road' ? muniRoad(this.w, x, y, x2, y2) : muniRaze(this.w, x, y);
+    if (!op || (op === 'road' && !area)) return;
+    const r = op === 'build' ? muniBuild(this.w, String(m.tool), x, y, by) : op === 'road' ? muniRoad(this.w, x, y, x2, y2, by) : muniRaze(this.w, x, y, by);
     if (!r.ok) return this.toast(c, r.msg);
-    logWork(this.w, { at: now, who: c.player!.name, op, kind: r.kind, x, y, n: r.n });
-    this.muniTell();
+    done({ op, kind: r.kind, x, y, n: r.n });
   }
-  /** the municipality's map and log, to everyone here */
-  muniTell() { const map = muniMap(this.w); for (const o of this.clients) if (o.player) this.send(o, { t: 'muniMap', mayor: !!o.mayor, ...map } as never); }
+  /** the municipality's map and log; `mine` = the neighbourhood the receiver is muhtar of */
+  private muniSend(c: Client, map = muniMap(this.w)) { this.send(c, { t: 'muniMap', mayor: !!c.mayor, mine: muhtarOf(this.w, c.player!.id), ...map } as never); }
+  muniTell() { const map = muniMap(this.w); for (const o of this.clients) if (o.player) this.muniSend(o, map); }
   /** the member is inside their own house (the site's room view): its windows are lit for everyone */
   private avHome(c: Client, on: boolean) {
     const a = this.avs.get(c.player!.id), home = on ? homeOf(this.w, c.player!.id) : null;
@@ -730,7 +759,7 @@ export class Net {
     const p = c.player!;
     x = Math.floor(x); y = Math.floor(y); w = Math.floor(w); h = Math.floor(h);
     if (!(w >= 1 && h >= 1 && w <= MAX_PARCEL_EDGE && h <= MAX_PARCEL_EDGE)) return this.toast(c, `Parcels are 1–${MAX_PARCEL_EDGE} tiles per side`);
-    if (SOCIAL) { const no = buyRefusal(x, y, w, h); if (no) return this.toast(c, no); }
+    if (SOCIAL) { const no = buyRefusal(x, y, w, h, this.w); if (no) return this.toast(c, no); }
     const cost = w * h * LAND_PRICE_PER_TILE;
     if (this.w.spendable(p) < cost) return this.toast(c, this.w.shortOf(p, cost, 'for that land'));
     let land = 0;
