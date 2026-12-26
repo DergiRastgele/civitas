@@ -12,7 +12,7 @@ const SPEED = 2.4; // tiles a second, as the server
 /** members stand taller than the city's pedestrians, so they read at the neighbourhood's zoom */
 const SCALE = 2.6;
 /** #1215 the venues (sys parcels by name) and how near counts as at the door */
-const VENUES = new Set(['Kahvehane', 'Kütüphane', 'Gazete bayii', 'Sahne', 'Kafe']);
+const VENUES = new Set(['Kahvehane', 'Kütüphane', 'Gazete bayii', 'Sahne', 'Kafe', 'Rastgele Belediyesi']);
 const NEAR_VENUE = 1.6;
 interface Lot { owner: string; name?: string; x: number; y: number; w: number; h: number }
 const DEFAULT: AvLook = { skin: 0xeec1a0, hair: 0x2b1d14, top: 0x7a8a6a, legs: 0x2f4a73, shoes: 0xf0f0f0, style: ['hairCap'] };

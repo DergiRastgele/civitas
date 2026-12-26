@@ -5,7 +5,7 @@
  * - There is no city budget: a mayor's money mirrors their site RG wallet, read before each purchase, and what the
  *   purchase spent is charged to the wallet (#1203). The site API is reached inside the compose network.
  */
-import { CIVIC_TOOLS, isMultiTile, planStructure, footprintTile, footprintOf, zoneOf, withLevel, type Placed } from '@msimcity/shared';
+import { CIVIC_TOOLS, isRoad, isMultiTile, planStructure, footprintTile, footprintOf, zoneOf, withLevel, type Placed } from '@msimcity/shared';
 import { env } from './env';
 import { packTile, Terrain, TICKS_PER_HOUR, familyOf, subFor, Zone } from '@msimcity/shared';
 import { World, emptyStats } from './world';
@@ -15,7 +15,7 @@ const SITE = (env('SITE_API_URL') ?? 'http://api:5000').replace(/\/+$/, '');
 const SECRET = env('SITE_AUTH_SECRET')?.trim() ?? '';
 
 /** members walk, look, talk and open cards; nothing is built, bought, pulled down or renamed from the scene (homes come from the site's API) */
-const ALLOWED = new Set(['sub', 'unsub', 'inspect', 'map', 'walk', 'look', 'say', 'home']);
+const ALLOWED = new Set(['sub', 'unsub', 'inspect', 'map', 'walk', 'look', 'say', 'home', 'muni']);
 
 /** may this message run on a social server? (the client still sends panel/goal requests: those are dropped quietly) */
 export const socialAllowed = (m: { t: string }) => ALLOWED.has(m.t);
@@ -169,6 +169,9 @@ export const homeName = (name: string) => `${name} evi`;
 /** the house on its lot: the middle of the side that faces the street */
 const houseTile = (lx: number, ly: number): [number, number] => [(lx - HOOD.x0 - 1) % (HOOD.block + 1) === 0 ? lx : lx + LOT - 1, ly + 1];
 
+/** free for a new home: nobody's land, bare or with a single tree on it (what the municipality built there keeps the lot) */
+const lotTile = (w: World, x: number, y: number) => !w.parcelAt(x, y) && !isRoad(w.getTile(x, y)) && !w.auxAt(x, y) && (zoneOf(w.getTile(x, y)) === Zone.None || w.kindIdAt(x, y) === CIVIC_TOOLS.citypark);
+
 /** the member's house tile, or null when they have no home */
 export function homeOf(w: World, owner: string): [number, number] | null {
   for (const p of w.parcels.values()) if (p.owner === owner && p.w === LOT && p.h === LOT) return houseTile(p.x, p.y);
@@ -179,7 +182,7 @@ export function homeOf(w: World, owner: string): [number, number] | null {
 export function placeHome(w: World, owner: string, name: string, style: number): { x: number; y: number; w: number; h: number; door: [number, number] } | string {
   const look = HOME_STYLES[style] ?? HOME_STYLES[1];
   for (const p of w.parcels.values()) if (p.owner === owner && p.name === homeName(name)) return 'has home';
-  const lot = homeLots().find(([x, y]) => { for (let yy = y; yy < y + LOT; yy++) for (let xx = x; xx < x + LOT; xx++) if (w.parcelAt(xx, yy)) return false; return true; });
+  const lot = homeLots().find(([x, y]) => { for (let yy = y; yy < y + LOT; yy++) for (let xx = x; xx < x + LOT; xx++) if (!lotTile(w, xx, yy)) return false; return true; });
   if (!lot) return 'full';
   const [lx, ly] = lot;
   const parcel = { id: w.nextId++, owner, name: homeName(name), x: lx, y: ly, w: LOT, h: LOT, taxRate: 0, stats: emptyStats() };

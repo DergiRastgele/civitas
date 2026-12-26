@@ -390,6 +390,9 @@ net.on('players', (m) => {
   world.parcelsDirty = true; refreshPanel(); mapMode.parcelsChanged();
 });
 net.on('citizens', (m) => citizens.update(m.c, performance.now()));
+let picking = false, onPick: (x: number, y: number) => void = () => {}, onMuni: (m: Record<string, unknown>) => void = () => {};
+net.on('muniMap' as never, ((m: Record<string, unknown>) => onMuni({ muni: m })) as never);
+net.on('muniAsk' as never, ((m: Record<string, unknown>) => onMuni({ muniAsk: m })) as never);
 let atHome = false; // inside my own house (the site's room view), sent again likewise
 let myLook: unknown = null; // the look the site sent, sent again whenever the server meets us anew (a reconnect, a restart)
 net.on('av' as never, ((m: Parameters<AvatarsView['update']>[0]) => { if (!avatars.group.parent) scene.add(avatars.group); if (m.all && !avatars.me) rig.dist = Math.min(rig.dist, 16); avatars.update(m); if (m.all && myLook) net.send({ t: 'look', look: myLook } as never); if (m.all && atHome) net.send({ t: 'home', on: true } as never); }) as never);
@@ -792,6 +795,7 @@ const input = new Input(canvas, rig, {
     if (tile) ctxMenu.open({ k: 'tile', x: tile[0], y: tile[1] }, cx, cy);
   },
   onSelect: (x, y, px, py) => {
+    if (picking) return onPick(x, y);
     if (avatars.me) { // Mahalle: a tap walks there; only a building also opens its card
       net.send({ t: 'walk', x, y } as never);
       const [dx, dy] = world.doorOf(x, y), t = world.getTile(dx, dy);
@@ -1615,6 +1619,10 @@ attachEmbed({
     home: (on) => { atHome = on; net.send({ t: 'home', on } as never); },
     onPeople: (fn) => { avatars.onPeople = fn; },
     onVenue: (fn) => { avatars.onVenue = fn; },
+    muni: (m) => net.send({ t: 'muni', ...m } as never),
+    pick: (on) => { picking = on; },
+    onPick: (fn) => { onPick = fn; },
+    onMuni: (fn) => { onMuni = fn; },
     walkTile: (x, y) => net.send({ t: 'walk', x, y } as never),
     say: (text) => net.send({ t: 'say', text } as never),
     onSay: (fn) => { onSay = fn; },

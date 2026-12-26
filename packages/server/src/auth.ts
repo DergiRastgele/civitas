@@ -138,7 +138,7 @@ function loadAccounts(file: string): AccountsFile {
 }
 
 /**
- * dergirastgele.com sign-in. The site's API signs a short ticket for a signed-in member, `base64url({sub, name, exp}).hmac`,
+ * dergirastgele.com sign-in. The site's API signs a short ticket for a signed-in member, `base64url({sub, name, exp, office?}).hmac` (office 'mayor' runs the municipality, belediye.ts),
  * with SITE_AUTH_SECRET (HMAC-SHA256); the page hands it to the embedded game, whose hello carries it like any other token.
  * The account id is `site:<member id>`. The same secret guards the site's budget top-ups: POST /api/site/credit
  * {sub, amount, refId} with `x-site-key`, applied once per refId (credits.json beside the accounts), refused when the member
@@ -162,9 +162,9 @@ export function siteAuth(o: SiteAuthOptions): { hook: AuthHook; handle(req: Inco
       const [body, mac] = token.split('.');
       if (!body || !mac || !same(mac, sign(body))) return null;
       try {
-        const p = JSON.parse(Buffer.from(body, 'base64url').toString()) as { sub?: unknown; exp?: unknown };
+        const p = JSON.parse(Buffer.from(body, 'base64url').toString()) as { sub?: unknown; exp?: unknown; office?: unknown };
         if (typeof p.sub !== 'string' || !p.sub.startsWith('site:') || typeof p.exp !== 'number' || p.exp < Date.now()) return null;
-        return { sub: p.sub };
+        return { sub: p.sub, ...(p.office === 'mayor' ? { office: 'mayor' as const } : {}) };
       } catch { return null; }
     },
   };

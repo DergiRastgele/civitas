@@ -35,6 +35,7 @@ import type { Adverts } from './sim/adverts';
 import type { News } from './sim/news';
 import type { Utilities } from './sim/utilities';
 import { Overlays } from './overlays';
+import { MSG, logWork, muniBuild, muniMap, muniRaze, muniRoad, muniTarget } from './belediye';
 import { SOCIAL, socialAllowed, walletUnits, charge, buyRefusal, cleanLook, homeOf, posOf, spawnTile, walkPath, hiddenFor, checkSay, SAY_MAX, SAY_REFUSAL, HEAR, type Av } from './mahalle';
 import { ISSUE_TUNING, OVERLAY_COUNT, Issue } from '@msimcity/shared';
 
@@ -51,7 +52,7 @@ interface Client {
   /** issue bubbles (flushIssues): the last problems list sent; the overlay channel asked for, a hash of what each chunk last got, chunks still to look at */
   probSig?: string; ovl?: number; ovlSent?: Map<string, number>; ovlQueue?: string[];
   /** dergirastgele: the signed-in site account (site:<member id>), and the queue that runs RG-paid commands one at a time (mahalle.ts) */
-  sub?: string; paidQueue?: Promise<void>;
+  sub?: string; paidQueue?: Promise<void>; mayor?: boolean;
   /** Mahalle: when this socket last walked or changed its look (a 150 ms throttle) */
   avAt?: Record<string, number>;
   /** this page has the member's own room open (another page of theirs may not) */
@@ -103,7 +104,7 @@ export interface GameConfig {
   charter?: boolean;
 }
 /** Who a session token says is signing in: the identity provider's user id. */
-export interface AuthIdentity { sub: string; email?: string }
+export interface AuthIdentity { sub: string; email?: string; /** dergirastgele: the municipal office the site's ticket gives */ office?: 'mayor' }
 /** Sign-in as net.ts sees it; the host supplies it (auth.ts for Hanko). Kept to an interface so this file still runs in a worker. */
 export interface AuthHook {
   /** the token's identity, or null for a token that is missing its signature, expired or forged */
@@ -249,6 +250,7 @@ export class Net {
       const sm = m as unknown as { t: string; x?: unknown; y?: unknown; look?: unknown };
       if (sm.t === 'walk' || sm.t === 'look' || sm.t === 'say') { const now = Date.now(), at = (c.avAt ??= {}); if (now - (at[sm.t] ?? 0) < (sm.t === 'say' ? 2000 : 150)) return; at[sm.t] = now; }
       if (sm.t === 'say') return void this.avSay(c, (sm as { text?: unknown }).text);
+      if (sm.t === 'muni') return this.muni(c, m as unknown as Record<string, unknown>);
       if (sm.t === 'walk') return this.avWalk(c, sm.x, sm.y);
       if (sm.t === 'look') return this.avLook(c, sm.look);
       if (sm.t === 'home') return this.avHome(c, (sm as { on?: unknown }).on === true);
@@ -398,7 +400,7 @@ export class Net {
     const who = await auth.verify(token);
     if (!c.conn.open) return; // gone while the token was checked
     if (!who) return this.send(c, { t: 'auth', need: 'signIn', msg: 'Your sign-in has expired. Please sign in again.' });
-    c.sub = who.sub;
+    c.sub = who.sub; c.mayor = who.office === 'mayor';
     const acc = auth.accountOf(who.sub);
     if (acc) return this.enter(c, acc.player, acc.name);
     if (!String(rawName ?? '').trim()) return this.send(c, { t: 'auth', need: 'name' });
@@ -463,6 +465,7 @@ export class Net {
     const seen = [...this.avs.values()].filter((v) => !(v.sub && c.hide?.has(v.sub)));
     this.send(c, { t: 'av', all: true, you: p.id, a: seen.map((v) => this.avDTO(v)) } as never);
     this.avCast({ t: 'av', a: [this.avDTO(a)] }, a, c);
+    this.send(c, { t: 'muniMap', mayor: !!c.mayor, ...muniMap(this.w) } as never);
   }
   private async avSay(c: Client, raw: unknown) {
     const a = this.avs.get(c.player!.id), text = String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, SAY_MAX);
@@ -492,6 +495,25 @@ export class Net {
     a.path = path; a.t0 = now;
     this.avCast({ t: 'av', a: [this.avDTO(a, now)] }, a);
   }
+  /** the municipality (belediye.ts): the map for everyone, works for the mayor; what a demolition takes down is asked about first ('ask') */
+  private muni(c: Client, m: Record<string, unknown>) {
+    const now = Date.now(), at = (c.avAt ??= {});
+    if (now - (at.muni ?? 0) < 120) return;
+    at.muni = now;
+    if (m.op === 'map') return this.send(c, { t: 'muniMap', mayor: !!c.mayor, ...muniMap(this.w) } as never);
+    if (!c.mayor) return this.toast(c, MSG.office);
+    const [x, y, x2, y2] = [m.x, m.y, m.x2, m.y2].map((v) => Math.floor(Number(v)));
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (m.op === 'ask') { const r = muniTarget(this.w, x, y); return r.ok ? this.send(c, { t: 'muniAsk', x, y, kind: r.kind } as never) : this.toast(c, r.msg); }
+    const op = m.op === 'build' || m.op === 'road' || m.op === 'raze' ? m.op : null;
+    if (!op || (op === 'road' && (!Number.isFinite(x2) || !Number.isFinite(y2)))) return;
+    const r = op === 'build' ? muniBuild(this.w, String(m.tool), x, y) : op === 'road' ? muniRoad(this.w, x, y, x2, y2) : muniRaze(this.w, x, y);
+    if (!r.ok) return this.toast(c, r.msg);
+    logWork(this.w, { at: now, who: c.player!.name, op, kind: r.kind, x, y, n: r.n });
+    this.muniTell();
+  }
+  /** the municipality's map and log, to everyone here */
+  muniTell() { const map = muniMap(this.w); for (const o of this.clients) if (o.player) this.send(o, { t: 'muniMap', mayor: !!o.mayor, ...map } as never); }
   /** the member is inside their own house (the site's room view): its windows are lit for everyone */
   private avHome(c: Client, on: boolean) {
     const a = this.avs.get(c.player!.id), home = on ? homeOf(this.w, c.player!.id) : null;

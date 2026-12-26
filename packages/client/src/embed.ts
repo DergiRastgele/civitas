@@ -48,7 +48,7 @@ interface Host {
   me(): string | undefined;
   /** Mahalle V2: the members walking about (mahalleAvatars.ts) */
   avatars: { follow(on: boolean): void; walkTo(id: string): void; look(l: unknown): void; home(on: boolean): void; onPeople(fn: (list: { id: string; name: string }[]) => void): void; onVenue(fn: (name: string | null) => void): void; walkTile(x: number, y: number): void;
-    say(text: string): void; onSay(fn: (m: { id: string; name: string; text: string; mid: string }) => void): void };
+    say(text: string): void; muni(m: Record<string, unknown>): void; pick(on: boolean): void; onPick(fn: (x: number, y: number) => void): void; onMuni(fn: (m: Record<string, unknown>) => void): void; onSay(fn: (m: { id: string; name: string; text: string; mid: string }) => void): void };
   /** the game's own panels the site opens on request (lines, traffic, policies, ads): their element and how to open/close them */
   panels: Record<string, { el(): HTMLElement | null; open(on: boolean): void }>;
 }
@@ -81,6 +81,8 @@ export function attachEmbed(h: Host) {
       case 'panel': return panel(h, String(m.name), m.on !== false);
       case 'follow': return h.avatars.follow(m.on !== false);
       case 'walkTo': return h.avatars.walkTo(String(m.id));
+      case 'muni': return h.avatars.muni({ op: m.op, tool: m.tool, x: m.x, y: m.y, x2: m.x2, y2: m.y2 });
+      case 'pick': return h.avatars.pick(m.on === true); // the mayor's tools: a tap names a tile instead of walking there
       case 'look': return h.avatars.look(m.look);
       case 'home': return h.avatars.home(m.on === true);
       case 'say': return h.avatars.say(String(m.text ?? '').slice(0, 120));
@@ -111,6 +113,8 @@ export function attachEmbed(h: Host) {
   tap('setLocks', (tech: readonly string[]) => post({ tech: [...tech] }));
   h.avatars.onPeople((list) => post({ people: list, me: h.me() }));
   h.avatars.onVenue((name) => post({ venue: name }));
+  h.avatars.onPick((x, y) => post({ pick: [x, y] }));
+  h.avatars.onMuni((m) => post(m));
   h.avatars.onSay((m) => post({ chat: m }));
 }
 

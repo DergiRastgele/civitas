@@ -277,6 +277,8 @@ export class World {
   nextId = 1;
   day = 0;
   tick = 0;
+  /** dergirastgele Mahalle: the municipality (belediye.ts); undefined in a world from before it */
+  muni?: import('./belediye').MuniSave;
   /** fires (sim/fires.ts): what to save, set by the Fires module; and what a loaded snapshot carried, taken once by it */
   firesSave: (() => FireSave) | null = null;
   firesLoaded: FireSave | null = null;

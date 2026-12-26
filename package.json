@@ -25,6 +25,7 @@
     "finance:check": "tsx packages/server/src/finance-check.ts",
     "perf:check": "tsx packages/server/src/loadtest/perf-check.ts",
     "crossing:check": "tsx packages/server/src/crossing-check.ts",
+    "belediye:check": "tsx packages/server/src/belediye-check.ts",
     "auth:check": "tsx packages/server/src/auth-check.ts"
   },
   "devDependencies": {
